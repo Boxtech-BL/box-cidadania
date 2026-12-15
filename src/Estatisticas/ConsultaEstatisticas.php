@@ -278,4 +278,114 @@ final class ConsultaEstatisticas
         $linha = $this->pdo->query('SELECT min(dia) AS de, max(dia) AS ate FROM estat_votacoes')->fetch(PDO::FETCH_ASSOC);
         return ['de' => $linha['de'] ?? null, 'ate' => $linha['ate'] ?? null];
     }
+
+    /**
+     * WHERE sobre estat_proposicoes ep: casa e tipo. Partido, parlamentar e voto não se aplicam a proposições.
+     * @return array{0: string, 1: array<string, mixed>}
+     */
+    private function ondeProposicao(array $f): array
+    {
+        $w = ['TRUE'];
+        $p = [];
+        foreach (['casa', 'tipo'] as $k) {
+            if ($f[$k] !== '') {
+                $w[] = "ep.{$k} = :{$k}";
+                $p[$k] = $f[$k];
+            }
+        }
+        return [implode(' AND ', $w), $p];
+    }
+
+    /** Proposições em tramitação na própria Casa há mais tempo sem andamento. */
+    public function maisParadas(array $f, int $limite = 10): array
+    {
+        [$w, $p] = $this->ondeProposicao($f);
+        return $this->todos("SELECT ep.* FROM estat_proposicoes ep WHERE {$w} AND ep.dias_parada IS NOT NULL
+            ORDER BY ep.dias_parada DESC, ep.data_apresentacao LIMIT " . max(1, $limite), $p);
+    }
+
+    /** Aprovadas no plenário mais rápido depois da apresentação. O período vale para a data da aprovação. */
+    public function maisRapidas(array $f, int $limite = 10): array
+    {
+        [$w, $p] = $this->ondeProposicao($f);
+        foreach (['de' => '>=', 'ate' => '<='] as $k => $op) {
+            if ($f[$k] !== '') {
+                $w .= " AND ep.primeira_aprovacao {$op} :{$k}";
+                $p[$k] = $f[$k];
+            }
+        }
+        return $this->todos("SELECT ep.* FROM estat_proposicoes ep WHERE {$w} AND ep.dias_ate_aprovacao IS NOT NULL
+            ORDER BY ep.dias_ate_aprovacao, ep.primeira_aprovacao DESC LIMIT " . max(1, $limite), $p);
+    }
+
+    /** Proposições com mais emendas apresentadas na Casa, e o total. */
+    public function emendas(array $f, int $limite = 10): array
+    {
+        [$w, $p] = $this->ondeProposicao($f);
+        $total = $this->todos("SELECT count(*) AS proposicoes, COALESCE(sum(ep.qtd_emendas), 0) AS emendas,
+                count(*) FILTER (WHERE ep.qtd_emendas > 0) AS com_emendas
+            FROM estat_proposicoes ep WHERE {$w} AND ep.qtd_emendas IS NOT NULL", $p)[0];
+        $lista = $this->todos("SELECT ep.* FROM estat_proposicoes ep WHERE {$w} AND ep.qtd_emendas > 0
+            ORDER BY ep.qtd_emendas DESC, ep.data_apresentacao DESC LIMIT " . max(1, $limite), $p);
+        return ['total' => array_map('intval', $total), 'lista' => $lista];
+    }
+
+    /**
+     * Destino das proposições acompanhadas (sancionada, vetada, arquivada...). Um projeto que passou pelas duas Casas
+     * conta uma vez só (tipo, número e ano).
+     */
+    public function desfechos(array $f): array
+    {
+        $w = 'ep.desfecho IS NOT NULL';
+        $p = [];
+        if ($f['tipo'] !== '') {
+            $w .= ' AND ep.tipo = :tipo';
+            $p['tipo'] = $f['tipo'];
+        }
+        $linhas = $this->todos("SELECT desfecho, count(*) AS n FROM (
+                SELECT DISTINCT ON (ep.tipo, ep.numero, ep.ano) ep.desfecho FROM estat_proposicoes ep WHERE {$w}
+                ORDER BY ep.tipo, ep.numero, ep.ano, (ep.desfecho IN ('" . implode("', '", \BoxCidadania\Tramitacao\Desfecho::FINAIS) . "')) DESC
+            ) d GROUP BY desfecho ORDER BY count(*) DESC", $p);
+        return array_column($linhas, 'n', 'desfecho');
+    }
+
+    /**
+     * Vetos analisados pelo Congresso (todos, não só os de proposições acompanhadas). O período vale para a data do veto.
+     * @return array{contagem: array<string, int>, total: int, parciais: int, derrubados: list<array<string, mixed>>}
+     */
+    public function vetos(array $f, int $limite = 10): array
+    {
+        $w = ['TRUE'];
+        $p = [];
+        foreach (['de' => '>=', 'ate' => '<='] as $k => $op) {
+            if ($f[$k] !== '') {
+                $w[] = "v.data_apresentacao {$op} :{$k}";
+                $p[$k] = $f[$k];
+            }
+        }
+        if ($f['tipo'] !== '') {
+            $w[] = 'v.alvo_tipo = :tipo';
+            $p['tipo'] = $f['tipo'];
+        }
+        $w = implode(' AND ', $w);
+        $contagem = $this->todos("SELECT COALESCE(v.deliberacao, 'pendente') AS d, count(*) AS n FROM vetos v WHERE {$w} GROUP BY 1", $p);
+        $tot = $this->todos("SELECT count(*) AS total, count(*) FILTER (WHERE NOT v.total) AS parciais FROM vetos v WHERE {$w}", $p)[0];
+        $derrubados = $this->todos("SELECT v.*, pr.id AS ficha_id FROM vetos v LEFT JOIN proposicoes pr ON pr.id = v.proposicao_id
+            WHERE {$w} AND v.deliberacao IN ('derrubado', 'derrubado_parcial')
+            ORDER BY v.data_deliberacao DESC NULLS LAST, v.id DESC LIMIT " . max(1, $limite), $p);
+        return [
+            'contagem' => array_map('intval', array_column($contagem, 'n', 'd')),
+            'total' => (int) $tot['total'],
+            'parciais' => (int) $tot['parciais'],
+            'derrubados' => $derrubados,
+        ];
+    }
+
+    /** Quantas proposições acompanhadas já tiveram a tramitação consultada (a primeira leva leva alguns dias). */
+    public function coberturaTramitacao(): array
+    {
+        $l = $this->pdo->query("SELECT count(*) AS total, count(*) FILTER (WHERE p.tramitacao_atualizada_em IS NOT NULL) AS consultadas
+            FROM proposicoes p WHERE " . Materias::sql('upper(p.tipo)'))->fetch(PDO::FETCH_ASSOC);
+        return ['total' => (int) $l['total'], 'consultadas' => (int) $l['consultadas']];
+    }
 }

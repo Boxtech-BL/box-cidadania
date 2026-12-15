@@ -6,6 +6,8 @@ namespace BoxCidadania\Coleta;
 
 use BoxCidadania\Estatisticas\Recalculo;
 use BoxCidadania\Support\Clock;
+use BoxCidadania\Support\Env;
+use BoxCidadania\Tramitacao\ColetorTramitacao;
 use BoxCidadania\Support\Log;
 use PDO;
 
@@ -17,7 +19,7 @@ use PDO;
 final class ExecucaoColeta
 {
     public const CASAS = ['camara', 'senado'];
-    public const TAREFAS = ['parlamentares', 'cadastro', 'pauta', 'resultados', 'presenca'];
+    public const TAREFAS = ['parlamentares', 'cadastro', 'pauta', 'resultados', 'presenca', 'tramitacao'];
 
     /** @param array<string, Fonte> $fontes casa => fonte */
     public function __construct(
@@ -70,6 +72,13 @@ final class ExecucaoColeta
                     'pauta' => [fn () => $plano['pauta'], fn () => (new ColetorPauta($this->pdo, $this->relogio))->coletar($fonte)],
                     'resultados' => [fn () => $plano['resultados'], fn () => (new ColetorResultados($this->pdo, $this->relogio))->coletar($fonte)],
                     'presenca' => [fn () => $mudou || $this->presencaPendente($casa), fn () => Presenca::recalcular($this->pdo, $casa, $this->relogio->agora())],
+                    // Tramitação, emendas, sanção e veto: em lotes com tempo limitado, enquanto houver proposição vencida.
+                    'tramitacao' => [
+                        fn () => $fonte instanceof FonteTramitacao && ColetorTramitacao::temPendentes($this->pdo, $casa),
+                        fn () => $fonte instanceof FonteTramitacao
+                            ? (new ColetorTramitacao($this->pdo, Env::int('TRAMITACAO_SEGUNDOS', ColetorTramitacao::SEGUNDOS)))->coletar($fonte)
+                            : ['ignorada' => 1],
+                    ],
                 ];
                 foreach ($tarefas as $tipo => [$agendada, $tarefa]) {
                     if ($soTarefa !== null && $soTarefa !== $tipo) {

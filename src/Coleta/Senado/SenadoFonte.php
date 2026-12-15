@@ -7,6 +7,8 @@ namespace BoxCidadania\Coleta\Senado;
 use BoxCidadania\Coleta\ClienteHttp;
 use BoxCidadania\Coleta\ErroApi;
 use BoxCidadania\Coleta\FonteHistorica;
+use BoxCidadania\Coleta\FonteTramitacao;
+use BoxCidadania\Tramitacao\Desfecho;
 use BoxCidadania\Coleta\Normaliza as N;
 
 /**
@@ -14,7 +16,7 @@ use BoxCidadania\Coleta\Normaliza as N;
  * As respostas JSON são convertidas de XML: listas de um elemento vêm como objeto (ver Normaliza::lista)
  * e os nomes de campo variam entre serviços, por isso a leitura aceita mais de um caminho.
  */
-final class SenadoFonte implements FonteHistorica
+final class SenadoFonte implements FonteHistorica, FonteTramitacao
 {
     public const BASE = 'https://legis.senado.leg.br/dadosabertos';
 
@@ -355,5 +357,85 @@ final class SenadoFonte implements FonteHistorica
     private static function https(?string $url): ?string
     {
         return $url === null ? null : (preg_replace('#^http://#', 'https://', $url) ?? $url);
+    }
+
+    /**
+     * Usa o serviço novo de processos (/processo), que traz apresentação, se ainda tramita, situação atual e norma gerada.
+     * O último andamento só vem no detalhe do processo, que é consultado apenas enquanto a matéria tramita.
+     */
+    public function tramitacao(int $idExterno, string $tipo, ?int $numero, ?int $ano, bool $comEmendas): ?array
+    {
+        $lista = $this->http->getJson("{$this->base}/processo?" . http_build_query(['codigoMateria' => $idExterno]), 6 * 3600);
+        $p = N::lista($lista)[0] ?? null;
+        if (!is_array($p)) {
+            return null;
+        }
+        $tramitando = N::texto($p['tramitando'] ?? null);
+        $emTramitacao = $tramitando === null ? null : mb_strtolower($tramitando) === 'sim';
+        $situacao = N::texto($p['situacaoAtual'] ?? null);
+        $ultima = N::dataHora(N::texto($p['dataSituacaoAtual'] ?? null));
+
+        if ($emTramitacao && ($idProcesso = N::inteiro($p['id'] ?? null)) !== null) {
+            $det = $this->http->getJson("{$this->base}/processo/{$idProcesso}", 6 * 3600);
+            foreach (N::lista($det['autuacoes'] ?? []) as $autuacao) {
+                foreach (N::lista($autuacao['situacoes'] ?? []) as $sit) {
+                    $inicio = N::dataHora(N::texto($sit['inicio'] ?? null));
+                    if ($inicio !== null && ($ultima === null || $inicio >= $ultima)) {
+                        $ultima = $inicio;
+                        $situacao = N::texto($sit['descricao'] ?? null) ?? $situacao;
+                    }
+                }
+            }
+        }
+        $norma = N::texto($p['normaGerada'] ?? null);
+        $desfecho = Desfecho::deSituacao($tipo, $situacao);
+        if ($desfecho === null && $norma !== null) {
+            $desfecho = Desfecho::deSituacao($tipo, 'transformada em norma juridica');
+        }
+
+        $emendas = null;
+        if ($comEmendas) {
+            $emendas = count(N::lista($this->http->getJson("{$this->base}/processo/emenda?" . http_build_query(['codigoMateria' => $idExterno]), 24 * 3600)));
+        }
+        return [
+            'data_apresentacao' => N::dataHora(N::texto($p['dataApresentacao'] ?? null))?->format('Y-m-d'),
+            'ultima_movimentacao_em' => $ultima,
+            // O Senado escreve a situação em maiúsculas: "AGUARDANDO DESIGNAÇÃO DO RELATOR" vira "Aguardando designação do relator".
+            'situacao' => $situacao !== null && mb_strtoupper($situacao) === $situacao
+                ? mb_strtoupper(mb_substr($situacao, 0, 1)) . mb_strtolower(mb_substr($situacao, 1)) : $situacao,
+            'em_tramitacao' => $emTramitacao,
+            'fora_da_casa' => Desfecho::foraDaCasa($situacao, 'senado')
+                || in_array($desfecho, ['aguardando_sancao', 'aguardando_promulgacao', 'veto_em_analise'], true),
+            'desfecho' => $desfecho,
+            'norma_gerada' => $norma,
+            'emendas' => $emendas,
+            'aprovacao_plenario' => str_starts_with(strtoupper((string) N::texto($p['siglaTipoDeliberacao'] ?? null)), 'APROVAD')
+                ? N::texto($p['dataDeliberacao'] ?? null) : null,
+        ];
+    }
+
+    public function vetos(int $ano): array
+    {
+        $vetos = [];
+        $lista = $this->http->getJson("{$this->base}/processo?" . http_build_query(['sigla' => 'VET', 'ano' => $ano]), 12 * 3600);
+        foreach (N::lista($lista) as $v) {
+            $id = N::inteiro($v['id'] ?? null);
+            $ementa = N::texto($v['ementa'] ?? null);
+            if ($id === null || $ementa === null) {
+                continue;
+            }
+            $vetos[] = [
+                'id' => $id,
+                'identificacao' => N::texto($v['identificacao'] ?? null) ?? "VET ?/{$ano}",
+                'total' => preg_match('/^\s*veto (total|integral)/iu', $ementa) === 1,
+                'ementa' => $ementa,
+                'data_apresentacao' => N::texto($v['dataApresentacao'] ?? null),
+                'data_deliberacao' => N::texto($v['dataDeliberacao'] ?? null),
+                'deliberacao' => Desfecho::deliberacaoVeto(N::texto($v['siglaTipoDeliberacao'] ?? null)),
+                'alvo' => Desfecho::alvoDoVeto($ementa),
+                'norma_gerada' => N::texto($v['normaGerada'] ?? null),
+            ];
+        }
+        return $vetos;
     }
 }

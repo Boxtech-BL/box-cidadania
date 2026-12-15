@@ -6,16 +6,20 @@ namespace BoxCidadania\Coleta\Camara;
 
 use BoxCidadania\Coleta\ClienteHttp;
 use BoxCidadania\Coleta\FonteHistorica;
+use BoxCidadania\Coleta\FonteTramitacao;
+use BoxCidadania\Tramitacao\Desfecho;
 use BoxCidadania\Coleta\Normaliza as N;
 
 /**
  * API de Dados Abertos da Câmara dos Deputados (https://dadosabertos.camara.leg.br/api/v2, Swagger em /swagger/api.html).
  */
-final class CamaraFonte implements FonteHistorica
+final class CamaraFonte implements FonteHistorica, FonteTramitacao
 {
     public const BASE = 'https://dadosabertos.camara.leg.br/api/v2';
     /** Órgão do Plenário na API (GET /orgaos?sigla=PLEN). Em /eventos, siglaOrgao dá HTTP 400. */
     public const ID_PLENARIO = 180;
+    /** Siglas de emenda em /proposicoes/{id}/relacionadas (as "adotadas", como EMC-A, repetiriam a original). */
+    public const SIGLAS_EMENDA = ['EMC', 'EMP', 'EMR', 'EMRP', 'ESB', 'EMD', 'ERD', 'EAG', 'ESP', 'EMA', 'EMPV', 'ECN', 'EMS', 'SBE', 'SSP', 'SBR'];
 
     public function __construct(private ClienteHttp $http, private string $base = self::BASE)
     {
@@ -366,5 +370,44 @@ final class CamaraFonte implements FonteHistorica
             $url = $proxima;
         }
         return array_values($itens);
+    }
+
+    public function tramitacao(int $idExterno, string $tipo, ?int $numero, ?int $ano, bool $comEmendas): ?array
+    {
+        $p = $this->http->getJson("{$this->base}/proposicoes/{$idExterno}", 6 * 3600)['dados'] ?? null;
+        if (!is_array($p)) {
+            return null;
+        }
+        $situacao = N::texto(N::caminho($p, 'statusProposicao.descricaoSituacao'));
+        $desfecho = Desfecho::deSituacao($tipo, $situacao);
+        $finalizada = $situacao !== null && preg_match('/tramita[çc][ãa]o finalizada|transformad[oa] em nova proposi/iu', $situacao) === 1;
+        $apresentacao = N::dataHora(N::texto($p['dataApresentacao'] ?? null));
+
+        $emendas = null;
+        if ($comEmendas) {
+            $emendas = 0;
+            foreach (N::lista($this->http->getJson("{$this->base}/proposicoes/{$idExterno}/relacionadas", 24 * 3600)['dados'] ?? []) as $r) {
+                if (in_array(strtoupper((string) ($r['siglaTipo'] ?? '')), self::SIGLAS_EMENDA, true)) {
+                    $emendas++;
+                }
+            }
+        }
+        return [
+            'data_apresentacao' => $apresentacao?->format('Y-m-d'),
+            'ultima_movimentacao_em' => N::dataHora(N::texto(N::caminho($p, 'statusProposicao.dataHora'))),
+            'situacao' => $situacao,
+            'em_tramitacao' => $situacao === null ? null : !$finalizada && !in_array($desfecho, Desfecho::FINAIS, true),
+            'fora_da_casa' => Desfecho::foraDaCasa($situacao, 'camara')
+                || in_array($desfecho, ['aguardando_sancao', 'aguardando_promulgacao', 'veto_em_analise'], true),
+            'desfecho' => $desfecho,
+            'norma_gerada' => null,
+            'emendas' => $emendas,
+            'aprovacao_plenario' => null,
+        ];
+    }
+
+    public function vetos(int $ano): array
+    {
+        return [];
     }
 }

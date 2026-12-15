@@ -51,22 +51,6 @@ final class Parlamentares
     }
 
     /**
-     * Últimas votações nominais com o registro do parlamentar (voto ou ausência), das mais recentes para as mais antigas.
-     * @return list<array<string, mixed>>
-     */
-    public function ultimosVotos(string $casa, int $id, int $limite = 10): array
-    {
-        $stmt = $this->pdo->prepare('SELECT v.data, v.descricao, v.resultado, vp.voto, pr.id, pr.casa, pr.tipo, pr.numero, pr.ano, pr.ementa
-            FROM votos_parlamentares vp
-            JOIN votacoes_oficiais v ON v.id = vp.votacao_id
-            JOIN proposicoes pr ON pr.id = v.proposicao_id
-            WHERE vp.casa = ? AND vp.parlamentar_id = ?
-            ORDER BY v.data DESC, v.id DESC LIMIT ?');
-        $stmt->execute([$casa, $id, $limite]);
-        return $stmt->fetchAll(PDO::FETCH_ASSOC);
-    }
-
-    /**
      * Texto curto da presença para listas e para a página do parlamentar.
      * @param array<string, mixed> $p
      * @return array{percentual: ?string, texto: string}

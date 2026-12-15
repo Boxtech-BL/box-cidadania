@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace BoxCidadania\Http;
 
 use BoxCidadania\Parlamentares\Parlamentares;
+use BoxCidadania\Parlamentares\PerfilParlamentar;
+use BoxCidadania\Support\Pseudonimo;
 
 /**
  * "Seus parlamentares" (senadores e deputados de um estado) e a página de cada parlamentar.
@@ -13,8 +15,12 @@ use BoxCidadania\Parlamentares\Parlamentares;
  */
 final class ParlamentaresController
 {
-    public function __construct(private Parlamentares $parlamentares, private AuthController $paginas)
-    {
+    public function __construct(
+        private Parlamentares $parlamentares,
+        private AuthController $paginas,
+        private PerfilParlamentar $perfil,
+        private Pseudonimo $pseudonimo,
+    ) {
     }
 
     public function registrar(Router $r): void
@@ -47,9 +53,24 @@ final class ParlamentaresController
         if ($p === null) {
             return new Response('', 404);
         }
+        $anos = $this->perfil->anos($casa, $id);
+        $filtros = [
+            'ano' => in_array((int) $q->input('ano'), $anos, true) ? (int) $q->input('ano') : 0,
+            'voto' => in_array($q->input('voto'), ['sim', 'nao', 'abstencao', 'obstrucao', 'presente', 'ausente'], true) ? $q->input('voto') : '',
+        ];
+        $usuario = $this->paginas->usuarioAtual();
         return $this->paginas->pagina('parlamentares/parlamentar', [
             'p' => $p,
-            'votos' => $this->parlamentares->ultimosVotos($casa, $id),
+            'exercicios' => $this->perfil->exercicios($casa, $id),
+            'partidos' => $this->perfil->partidos($casa, $id),
+            'presencaAnos' => $this->perfil->presencaPorAno($casa, $id),
+            'resumo' => $this->perfil->resumoVotos($casa, $id),
+            'anos' => $anos,
+            'filtros' => $filtros,
+            'historico' => $this->perfil->historico($casa, $id, $filtros, (int) $q->input('pagina')),
+            'autoria' => $this->perfil->autoria($casa, (string) $p['nome']),
+            // Comparação com os votos do próprio usuário: só para quem entrou na conta.
+            'comparacao' => $usuario ? $this->perfil->comparacaoComUsuario($this->pseudonimo->usuario((int) $usuario['id']), $casa, $id) : null,
         ]);
     }
 }

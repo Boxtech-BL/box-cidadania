@@ -39,7 +39,7 @@ final class SmtpMailer implements Mailer
         );
     }
 
-    public function enviar(string $para, string $assunto, string $texto): void
+    public function enviar(string $para, string $assunto, string $texto, array $cabecalhos = []): void
     {
         $endereco = ($this->criptografia === 'ssl' ? 'ssl://' : 'tcp://') . $this->host . ':' . $this->porta;
         $conexao = @stream_socket_client($endereco, $erroNum, $erroMsg, 20);
@@ -68,7 +68,7 @@ final class SmtpMailer implements Mailer
             $this->comando("RCPT TO:<{$para}>", [250, 251]);
             $this->comando('DATA', 354);
 
-            $cabecalhos = [
+            $linhas = [
                 'From: ' . mb_encode_mimeheader($this->nomeRemetente, 'UTF-8') . " <{$this->remetente}>",
                 "To: <{$para}>",
                 'Subject: ' . mb_encode_mimeheader($assunto, 'UTF-8'),
@@ -78,8 +78,12 @@ final class SmtpMailer implements Mailer
                 'Content-Type: text/plain; charset=UTF-8',
                 'Content-Transfer-Encoding: base64',
             ];
+            foreach ($cabecalhos as $nome => $valor) {
+                // Sem quebras de linha: um valor nunca pode criar outro cabeçalho.
+                $linhas[] = (string) preg_replace('/[\r\n]+/', ' ', $nome . ': ' . $valor);
+            }
             $corpo = chunk_split(base64_encode($texto));
-            fwrite($conexao, implode("\r\n", $cabecalhos) . "\r\n\r\n" . $corpo . "\r\n.\r\n");
+            fwrite($conexao, implode("\r\n", $linhas) . "\r\n\r\n" . $corpo . "\r\n.\r\n");
             $this->esperar(250);
             $this->comando('QUIT', 221);
         } finally {

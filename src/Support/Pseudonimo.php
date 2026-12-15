@@ -28,6 +28,12 @@ final class Pseudonimo
         return hash_hmac('sha256', 'usuario:' . $usuarioId, $this->chave);
     }
 
+    /** Código do link de descadastro dos relatórios por e-mail (vale sem login, só para essa conta). */
+    public function descadastro(int $usuarioId): string
+    {
+        return hash_hmac('sha256', 'descadastro:' . $usuarioId, $this->chave);
+    }
+
     public function ip(string $ip): string
     {
         return hash_hmac('sha256', 'ip:' . $ip, $this->chave);

@@ -90,7 +90,7 @@ Testes::add('verificação: link vence em 48 horas e pode ser reenviado', functi
 
 Testes::add('cadastro: falha no envio do e-mail não impede a conta e fica registrada', function (PDO $pdo) {
     $quebrado = new class implements \BoxCidadania\Mail\Mailer {
-        public function enviar(string $para, string $assunto, string $texto): void
+        public function enviar(string $para, string $assunto, string $texto, array $cabecalhos = []): void
         {
             throw new \RuntimeException('SMTP: resposta inesperada: 535 autenticação falhou');
         }

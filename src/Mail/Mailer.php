@@ -6,5 +6,6 @@ namespace BoxCidadania\Mail;
 
 interface Mailer
 {
-    public function enviar(string $para, string $assunto, string $texto): void;
+    /** @param array<string, string> $cabecalhos cabeçalhos extras (ex.: List-Unsubscribe) */
+    public function enviar(string $para, string $assunto, string $texto, array $cabecalhos = []): void;
 }

@@ -4,11 +4,15 @@ declare(strict_types=1);
 
 namespace BoxCidadania;
 
+use BoxCidadania\Acompanhamento\Acompanhamento;
+use BoxCidadania\Acompanhamento\EnvioRelatorios;
+use BoxCidadania\Acompanhamento\Relatorio;
 use BoxCidadania\Auth\AuthService;
 use BoxCidadania\Auth\LimiteTaxa;
 use BoxCidadania\Coleta\Camara\CamaraFonte;
 use BoxCidadania\Coleta\ClienteHttpCurl;
 use BoxCidadania\Coleta\Senado\SenadoFonte;
+use BoxCidadania\Http\AcompanhamentoController;
 use BoxCidadania\Http\AuthController;
 use BoxCidadania\Estatisticas\ConsultaEstatisticas;
 use BoxCidadania\Http\CronController;
@@ -77,7 +81,12 @@ final class App
         (new EstatisticasController(new ConsultaEstatisticas($pdo), $paginas))->registrar($this->router);
         (new VotacaoController($this->votacao, $paginas, $sessao, $prefixo, new PautaSemana($pdo, $relogio), new VotacoesDoDia($pdo, $relogio)))->registrar($this->router);
         (new ParlamentaresController(new Parlamentares($pdo), $paginas))->registrar($this->router);
-        (new CronController($pdo, $fontesColeta ?? self::fontesColeta(...), Env::get('CRON_CHAVE'), $relogio))->registrar($this->router);
+        $acompanhamento = new Acompanhamento($pdo, Pseudonimo::doAmbiente(), $relogio);
+        $envio = new EnvioRelatorios($pdo, $mailer, $acompanhamento, new Relatorio($pdo, $urlBase), $urlBase, $relogio,
+            RAIZ . '/storage/cache/relatorios.lock');
+        (new AcompanhamentoController($acompanhamento, $envio, $paginas, $sessao, new LimiteTaxa($pdo, $relogio),
+            Pseudonimo::doAmbiente(), $prefixo))->registrar($this->router);
+        (new CronController($pdo, $fontesColeta ?? self::fontesColeta(...), Env::get('CRON_CHAVE'), $relogio, $envio))->registrar($this->router);
     }
 
     /** @return array<string, \BoxCidadania\Coleta\Fonte> */

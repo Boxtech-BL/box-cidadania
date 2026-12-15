@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace BoxCidadania\Http;
 
+use BoxCidadania\Acompanhamento\EnvioRelatorios;
 use BoxCidadania\Coleta\CargaHistorica;
 use BoxCidadania\Coleta\ExecucaoColeta;
 use BoxCidadania\Coleta\Fonte;
@@ -21,6 +22,7 @@ use PDO;
  *   /tarefas/historico            um lote da carga histórica das votações (JSON); ?segundos=45 (10 a 240); &casa=camara|senado;
  *                                 &inicio=AAAA-MM-DD só na primeira chamada ou com &reiniciar=1 (padrão 2021-12-01)
  *   /tarefas/limpeza              limpeza diária
+ *   /tarefas/relatorios           um lote dos relatórios "Acompanhar meu parlamentar" por e-mail (JSON); ?segundos=40 (10 a 120)
  *   /tarefas/status               últimas execuções da coleta e contagens (JSON, sem dados pessoais)
  *
  * Sem CRON_CHAVE (ou com menos de 32 caracteres) no .env, os endereços respondem 404.
@@ -33,6 +35,7 @@ final class CronController
         private \Closure $fontes,
         private ?string $chave,
         private Clock $relogio = new Clock(),
+        private ?EnvioRelatorios $relatorios = null,
     ) {
     }
 
@@ -42,6 +45,7 @@ final class CronController
             $r->{$metodo}('/tarefas/coletar', fn (Request $q) => $this->comChave($q, fn () => $this->coletar($q)));
             $r->{$metodo}('/tarefas/historico', fn (Request $q) => $this->comChave($q, fn () => $this->historico($q)));
             $r->{$metodo}('/tarefas/limpeza', fn (Request $q) => $this->comChave($q, fn () => $this->limpeza()));
+            $r->{$metodo}('/tarefas/relatorios', fn (Request $q) => $this->comChave($q, fn () => $this->relatorios($q)));
         }
         $r->get('/tarefas/status', fn (Request $q) => $this->comChave($q, fn () => $this->status()));
     }
@@ -101,6 +105,17 @@ final class CronController
         $resultado = $carga->rodar($segundos, $casa, $inicio, in_array($q->input('reiniciar'), ['1', 'true', 'sim'], true));
         // Sempre 200: um dia que falhou fica registrado em "erro" e é refeito na próxima chamada.
         return Response::json($resultado);
+    }
+
+    private function relatorios(Request $q): Response
+    {
+        if ($this->relatorios === null) {
+            return new Response('', 404);
+        }
+        $segundos = max(10, min(120, (int) ($q->input('segundos') ?: 40)));
+        ignore_user_abort(true);
+        @set_time_limit($segundos + 120);
+        return Response::json($this->relatorios->rodar($segundos, \BoxCidadania\Support\Env::int('RELATORIOS_MAX_POR_HORA', 200)));
     }
 
     private function limpeza(): Response

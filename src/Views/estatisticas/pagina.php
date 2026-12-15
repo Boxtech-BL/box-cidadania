@@ -250,8 +250,99 @@ $filtrado = array_filter(['de' => $filtros['de'], 'ate' => $filtros['ate'], 'cas
   <?php endif; ?>
 </section>
 
-<section>
-  <h2>Em preparação</h2>
-  <p class="nota">Tempo de tramitação (propostas há mais tempo paradas e as aprovadas mais rápido), número de emendas, sanção, veto e veto derrubado
-    dependem de dados que a coleta ainda não busca. Eles entram numa próxima atualização.</p>
+<?php
+$nomeProp = static fn (array $ep): string => '<a href="' . e($url('/proposicao?id=' . (int) $ep['proposicao_id'])) . '">' . e(PautaSemana::identificacao($ep)) . '</a>'
+    . ' <span class="nota">' . e($nomesCasa[$ep['casa']] ?? $ep['casa']) . '</span>';
+$dias = static fn ($n): string => (int) $n === 1 ? '1 dia' : number_format((int) $n, 0, ',', '.') . ' dias';
+$desfechosNomes = \BoxCidadania\Tramitacao\Desfecho::NOMES;
+$vetosNomes = \BoxCidadania\Tramitacao\Desfecho::VETOS + ['pendente' => 'Ainda não analisado'];
+?>
+<section id="tramitacao">
+  <h2>Tramitação</h2>
+  <?php if ($cobertura['consultadas'] < $cobertura['total']): ?>
+    <p class="alerta">A tramitação de <?= $num($cobertura['consultadas']) ?> das <?= $num($cobertura['total']) ?> proposições acompanhadas já foi consultada.
+      O restante entra aos poucos, a cada coleta.</p>
+  <?php endif; ?>
+  <p class="nota">Vale só para as proposições que o app acompanha: as que passaram pela pauta do plenário e as votadas desde a carga histórica.
+    Os filtros de partido, parlamentar e voto não se aplicam aqui.</p>
+
+  <h3>Paradas há mais tempo</h3>
+  <p class="nota">Em tramitação na própria Casa, contadas do último andamento registrado (despacho, parecer, mudança de comissão) até hoje.
+    As que seguiram para a outra Casa, para a sanção ou para a análise de veto ficam de fora.</p>
+  <?php if ($paradas === []): ?>
+    <p class="vazio">Nenhuma proposição em tramitação com data de andamento.</p>
+  <?php else: ?>
+    <ol class="ranking">
+      <?php foreach ($paradas as $ep): ?>
+        <li><?= $nomeProp($ep) ?><br><strong><?= e($dias($ep['dias_parada'])) ?> sem andamento</strong>
+          (desde <?= e($dia($ep['ultima_movimentacao_em'])) ?>)<?php if ($ep['situacao_tramitacao']): ?> · <?= e($ep['situacao_tramitacao']) ?><?php endif; ?></li>
+      <?php endforeach; ?>
+    </ol>
+  <?php endif; ?>
+
+  <h3>Aprovadas mais rápido</h3>
+  <p class="nota">Dias entre a apresentação na Casa e a primeira aprovação do texto no plenário dessa Casa. No Senado, para projetos que vieram
+    da Câmara, conta a chegada ao Senado. O tempo de elaboração antes da apresentação não aparece em nenhuma fonte oficial.</p>
+  <?php if ($rapidas === []): ?>
+    <p class="vazio">Nenhuma aprovação com as duas datas nesses filtros.</p>
+  <?php else: ?>
+    <ol class="ranking">
+      <?php foreach ($rapidas as $ep): ?>
+        <li><?= $nomeProp($ep) ?><br><strong><?= e($dias($ep['dias_ate_aprovacao'])) ?></strong>:
+          apresentada em <?= e($dia($ep['data_apresentacao'])) ?>, aprovada em <?= e($dia($ep['primeira_aprovacao'])) ?></li>
+      <?php endforeach; ?>
+    </ol>
+  <?php endif; ?>
+
+  <h3>Emendas</h3>
+  <?php if ($emendas['total']['proposicoes'] === 0): ?>
+    <p class="vazio">Contagem de emendas ainda não disponível.</p>
+  <?php else: ?>
+    <p><?= $num($emendas['total']['emendas']) ?> emendas apresentadas a <?= $num($emendas['total']['com_emendas']) ?> das <?= $num($emendas['total']['proposicoes']) ?> proposições consultadas.</p>
+    <p class="nota">Na Câmara contam as emendas de comissão, de plenário, de relator, aglutinativas e de redação; no Senado, as emendas registradas na matéria.
+      Emendas a medidas provisórias apresentadas na comissão mista do Congresso podem não aparecer.</p>
+    <ol class="ranking">
+      <?php foreach ($emendas['lista'] as $ep): ?>
+        <li><?= $nomeProp($ep) ?> · <strong><?= $num($ep['qtd_emendas']) ?> emendas</strong></li>
+      <?php endforeach; ?>
+    </ol>
+  <?php endif; ?>
+
+  <h3>Sanção, veto e promulgação</h3>
+  <?php if ($desfechos === []): ?>
+    <p class="vazio">Nenhum desfecho registrado ainda.</p>
+  <?php else: ?>
+    <p class="nota">Situação atual das proposições acompanhadas (o mesmo projeto nas duas Casas conta uma vez). PEC e PDL não vão à sanção:
+      são promulgados pelo Congresso.</p>
+    <table class="tabela">
+      <tbody>
+        <?php foreach ($desfechos as $d => $n): ?>
+          <tr><td><?= e($desfechosNomes[$d] ?? $d) ?></td><td><?= $num($n) ?></td></tr>
+        <?php endforeach; ?>
+      </tbody>
+    </table>
+  <?php endif; ?>
+
+  <h3>Vetos analisados pelo Congresso</h3>
+  <p class="nota">Todos os vetos do Presidente da República lidos no Congresso, não só os das proposições acompanhadas. Quem decide é o Congresso,
+    em sessão conjunta: para derrubar um veto são precisos os votos da maioria absoluta dos deputados (257) e dos senadores (41).
+    O período vale para a data do veto.</p>
+  <?php if ($vetos['total'] === 0): ?>
+    <p class="vazio">Nenhum veto nesses filtros.</p>
+  <?php else: ?>
+    <p><?= $num($vetos['total']) ?> vetos (<?= $num($vetos['total'] - $vetos['parciais']) ?> totais e <?= $num($vetos['parciais']) ?> parciais):
+      <?php $partes = []; foreach ($vetosNomes as $k => $n) { if (!empty($vetos['contagem'][$k])) { $partes[] = mb_strtolower($n) . ': ' . $num($vetos['contagem'][$k]); } } ?>
+      <?= e(implode('; ', $partes)) ?>.</p>
+    <?php if ($vetos['derrubados'] !== []): ?>
+      <p><strong>Vetos derrubados mais recentes</strong></p>
+      <ul class="pauta">
+        <?php foreach ($vetos['derrubados'] as $v): ?>
+          <li><strong><?= e($v['identificacao']) ?></strong>
+            <span class="selo"><?= e($vetosNomes[$v['deliberacao']] ?? $v['deliberacao']) ?><?= $v['data_deliberacao'] ? ' em ' . e($dia($v['data_deliberacao'])) : '' ?></span>
+            <?php if ($v['ficha_id']): ?><a href="<?= e($url('/proposicao?id=' . (int) $v['ficha_id'])) ?>">ver a proposição</a><?php endif; ?>
+            <p><?= e(mb_strimwidth((string) $v['ementa'], 0, 240, '…')) ?></p></li>
+        <?php endforeach; ?>
+      </ul>
+    <?php endif; ?>
+  <?php endif; ?>
 </section>

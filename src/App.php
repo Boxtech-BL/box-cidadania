@@ -21,6 +21,7 @@ use BoxCidadania\Http\Sessao;
 use BoxCidadania\Http\View;
 use BoxCidadania\Http\VotacaoController;
 use BoxCidadania\Parlamentares\Parlamentares;
+use BoxCidadania\Parlamentares\PerfilParlamentar;
 use BoxCidadania\Parlamentares\VotacoesDoDia;
 use BoxCidadania\Pauta\PautaSemana;
 use BoxCidadania\Votacao\VotacaoService;
@@ -76,7 +77,7 @@ final class App
         $this->votacao = new VotacaoService($pdo, Pseudonimo::doAmbiente(), $relogio, Env::int('RESULTADO_MINIMO', 100));
         (new EstatisticasController(new ConsultaEstatisticas($pdo), $paginas))->registrar($this->router);
         (new VotacaoController($this->votacao, $paginas, $sessao, $prefixo, new PautaSemana($pdo, $relogio), new VotacoesDoDia($pdo, $relogio)))->registrar($this->router);
-        (new ParlamentaresController(new Parlamentares($pdo), $paginas))->registrar($this->router);
+        (new ParlamentaresController(new Parlamentares($pdo), $paginas, new PerfilParlamentar($pdo), Pseudonimo::doAmbiente()))->registrar($this->router);
         (new CronController($pdo, $fontesColeta ?? self::fontesColeta(...), Env::get('CRON_CHAVE'), $relogio))->registrar($this->router);
     }
 

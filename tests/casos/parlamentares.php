@@ -241,3 +241,82 @@ Testes::add('página inicial: votações do dia anterior, quem faltou e partidos
     $vazio = (new App($pdo, new Sessao(false), new LogMailer(), relogioEm('2027-03-01 10:00')))->atender(new Request('GET', '/'))->corpo;
     afirmar(str_contains($vazio, 'Nenhuma votação nominal no plenário nos últimos 7 dias'));
 });
+
+Testes::add('página do parlamentar: tudo o que o app tem (períodos, partidos, presença por ano, alinhamento, votos, autoria)', function (PDO $pdo) {
+    $pdo->exec("INSERT INTO parlamentares (id, casa, nome, partido, uf, nome_civil, email) VALUES
+        (70, 'camara', 'Zé Deputado', 'PB', 'PE', 'José da Silva', 'dep.ze@camara.leg.br'),
+        (71, 'camara', 'Ana Colega', 'PB', 'PE', NULL, NULL), (72, 'camara', 'Bia Colega', 'PB', 'SP', NULL, NULL)");
+    $pdo->exec("INSERT INTO parlamentares_exercicios (casa, parlamentar_id, inicio, fim) VALUES
+        ('camara', 70, '2023-02-01', '2023-12-12'), ('camara', 70, '2024-04-12', NULL)");
+    $prop = function (int $n, ?string $autor = null) use ($pdo): int {
+        $stmt = $pdo->prepare("INSERT INTO proposicoes (casa, id_externo, tipo, numero, ano, ementa, autor) VALUES ('camara', ?, 'PL', ?, 2024, ?, ?) RETURNING id");
+        $stmt->execute([700000 + $n, $n, "Ementa {$n}", $autor]);
+        return (int) $stmt->fetchColumn();
+    };
+    $votacao = function (int $prop, string $id, string $data) use ($pdo): int {
+        $stmt = $pdo->prepare("INSERT INTO votacoes_oficiais (casa, id_externo, proposicao_id, data, nominal, resultado) VALUES ('camara', ?, ?, ?, true, 'aprovada') RETURNING id");
+        $stmt->execute([$id, $prop, $data]);
+        return (int) $stmt->fetchColumn();
+    };
+    $voto = fn (int $v, int $p, string $voto, ?string $partido) => $pdo->prepare("INSERT INTO votos_parlamentares (votacao_id, casa, parlamentar_id, voto, partido) VALUES (?, 'camara', ?, ?, ?)")->execute([$v, $p, $voto, $partido]);
+    $ori = fn (int $v, string $bancada, string $o) => $pdo->prepare('INSERT INTO orientacoes_bancadas (votacao_id, bancada, orientacao) VALUES (?, ?, ?)')->execute([$v, $bancada, $o]);
+
+    $p1 = $prop(1, 'Zé Deputado');
+    $p2 = $prop(2, 'Deputado Zé Deputado e outros');
+    $p3 = $prop(3, 'Outro Autor');
+    // 2023, pelo PA: votou sim; o partido (PA) votou sim; Governo orientou não.
+    $v1 = $votacao($p1, 'h1', '2023-05-10 20:00');
+    $voto($v1, 70, 'sim', 'PA');
+    $voto($v1, 71, 'sim', 'PA');
+    $voto($v1, 72, 'sim', 'PA');
+    $ori($v1, 'Fdr PA-PZ', 'Sim');
+    $ori($v1, 'Governo', 'Não');
+    // Janeiro de 2024: licenciado, a votação não conta para ele.
+    $votacao($p3, 'h2', '2024-01-20 20:00');
+    // 2024, já no PB: votou não contra a maioria do PB (sim) e com o Governo (não); faltou a outra.
+    $v3 = $votacao($p2, 'h3', '2024-05-10 20:00');
+    $voto($v3, 70, 'nao', 'PB');
+    $voto($v3, 71, 'sim', 'PB');
+    $voto($v3, 72, 'sim', 'PB');
+    $ori($v3, 'PB', 'Liberado');
+    $ori($v3, 'Governo', 'Não');
+    $votacao($p3, 'h4', '2024-06-10 20:00');
+    (new \BoxCidadania\Estatisticas\Recalculo($pdo))->recalcular();
+
+    $perfil = new \BoxCidadania\Parlamentares\PerfilParlamentar($pdo);
+    igual([['partido' => 'PB', 'desde' => '2024-05-10', 'ate' => '2024-05-10', 'votos' => 1], ['partido' => 'PA', 'desde' => '2023-05-10', 'ate' => '2023-05-10', 'votos' => 1]],
+        array_map(fn ($x) => ['partido' => $x['partido'], 'desde' => $x['desde'], 'ate' => $x['ate'], 'votos' => $x['votos']], $perfil->partidos('camara', 70)));
+    igual([['ano' => 2024, 'votacoes' => 2, 'presente' => 1, 'justificadas' => 0], ['ano' => 2023, 'votacoes' => 1, 'presente' => 1, 'justificadas' => 0]],
+        $perfil->presencaPorAno('camara', 70), 'a de janeiro/2024 (licença) não conta');
+    $r = $perfil->resumoVotos('camara', 70);
+    igual(['nao' => 1, 'sim' => 1], $r['por_voto']);
+    igual(['total' => 2, 'iguais' => 1], $r['maioria_partido']);
+    igual(['total' => 1, 'iguais' => 1], $r['orientacao_partido'], 'PA dentro da federação conta; liberado não');
+    igual(['total' => 2, 'iguais' => 1], $r['orientacao_governo']);
+    igual([2024, 2023], $perfil->anos('camara', 70));
+    $h = $perfil->historico('camara', 70, ['ano' => 2024]);
+    igual(1, $h['total']);
+    igual(['nao', 'PB', 'sim', 'nao'], [$h['itens'][0]['voto'], $h['itens'][0]['partido'], $h['itens'][0]['maioria_partido'], $h['itens'][0]['orientacao_governo']]);
+    igual(1, $perfil->historico('camara', 70, ['voto' => 'sim'])['total']);
+    igual([2, 1], array_map(fn ($x) => (int) $x['numero'], $perfil->autoria('camara', 'Zé Deputado')), 'nome com prefixo e "e outros"');
+
+    // Página: pública, com tudo; a comparação com o usuário só para quem entrou.
+    $sessao = new Sessao(false);
+    $app = new App($pdo, $sessao, new LogMailer(), relogioEm('2026-12-15 10:00'));
+    $pagina = $app->atender(new Request('GET', '/parlamentar', ['casa' => 'camara', 'id' => '70']));
+    igual(200, $pagina->status);
+    foreach (['José da Silva', 'dep.ze@camara.leg.br', 'Períodos em exercício', '12/04/2024 a hoje', 'PA: de 10/05/2023 a 10/05/2023',
+        'Votou com a maioria do partido', '50% (1 de 2)', 'Seguiu a orientação do Governo', 'Todos os votos', 'PL 1/2024', 'PL 2/2024',
+        'Entre na sua conta para comparar', 'parlamentar=camara:70'] as $trecho) {
+        afirmar(str_contains($pagina->corpo, $trecho), "falta {$trecho}");
+    }
+    $filtrada = $app->atender(new Request('GET', '/parlamentar', ['casa' => 'camara', 'id' => '70', 'ano' => '2023']))->corpo;
+    afirmar(str_contains($filtrada, 'Todos os votos <span class="nota">(1)</span>'));
+
+    $eleitor = eleitorPronto($pdo);
+    $sessao->set('usuario_id', (int) $eleitor['id']);
+    $pdo->prepare("INSERT INTO votos_cidadania (pseudonimo_usuario, proposicao_id, voto, uf) VALUES (?, ?, 'a_favor', 'PE'), (?, ?, 'contra', 'PE')")
+        ->execute([$pseudo = (new \BoxCidadania\Support\Pseudonimo(str_repeat('chave-de-teste-', 4)))->usuario((int) $eleitor['id']), $p1, $pseudo, $p2]);
+    $logado = $app->atender(new Request('GET', '/parlamentar', ['casa' => 'camara', 'id' => '70']))->corpo;
+    afirmar(str_contains($logado, 'Votaram igual em <strong>100%</strong>'), 'a favor = sim; contra = não');
+});

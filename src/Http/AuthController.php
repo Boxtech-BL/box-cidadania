@@ -66,7 +66,7 @@ final class AuthController
 
     private function inicio(): Response
     {
-        return $this->pagina('paginas/inicio');
+        return $this->pagina('paginas/inicio', ['sessoes' => (new \BoxCidadania\Pauta\PautaSemana($this->pdo))->sessoes()]);
     }
 
     private function cadastrar(Request $q): Response

@@ -46,3 +46,7 @@ section { margin-top: 28px; }
 section.perigo { border-top: 1px solid var(--borda); padding-top: 8px; }
 .vazio { color: var(--suave); }
 :focus-visible { outline: 3px solid var(--primaria); outline-offset: 2px; }
+.sessao h3 small { font-weight: 400; color: var(--suave); font-size: 14px; margin-left: 6px; }
+.pauta { list-style: none; padding: 0; margin: 0; }
+.pauta li { border-top: 1px solid var(--borda); padding: 10px 0; }
+.pauta li p { margin: 4px 0 0; }

@@ -52,3 +52,4 @@
     <?php endforeach; ?>
   <?php endif; ?>
 </section>
+<?php require __DIR__ . '/_votacoes_do_dia.php'; ?>

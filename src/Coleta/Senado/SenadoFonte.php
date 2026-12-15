@@ -306,8 +306,54 @@ final class SenadoFonte implements FonteHistorica
                 'nome' => N::texto($id['NomeParlamentar'] ?? null) ?? '?',
                 'partido' => N::texto($id['SiglaPartidoParlamentar'] ?? null),
                 'uf' => N::texto($id['UfParlamentar'] ?? null),
+                'nome_civil' => N::texto($id['NomeCompletoParlamentar'] ?? null),
+                'foto_url' => self::https(N::texto($id['UrlFotoParlamentar'] ?? null)),
+                'email' => N::texto($id['EmailParlamentar'] ?? null),
+                'telefone' => self::telefone($id),
+                'gabinete' => null, // a lista do Senado não informa o gabinete
+                'situacao' => 'Exercício',
+                'condicao' => N::texto(N::caminho($p, 'Mandato.DescricaoParticipacao')),
+                'pagina_url' => self::https(N::texto($id['UrlPaginaParlamentar'] ?? null)),
+                'exercicios' => self::exercicios(N::caminho($p, 'Mandato.Exercicios.Exercicio')),
+                'completo' => true,
             ];
         }
         return $lista;
+    }
+
+    /** A lista de senadores em exercício já traz o cadastro completo. */
+    public function cadastro(int $id): ?array
+    {
+        return null;
+    }
+
+    /** @return list<array{inicio: string, fim: ?string}>|null null quando a fonte não informa */
+    private static function exercicios(mixed $exercicios): ?array
+    {
+        $periodos = [];
+        foreach (N::lista($exercicios) as $e) {
+            $inicio = is_array($e) ? N::dataHora(N::texto($e['DataInicio'] ?? null)) : null;
+            if ($inicio === null) {
+                continue;
+            }
+            $fim = N::dataHora(N::texto($e['DataFim'] ?? null));
+            $periodos[] = ['inicio' => $inicio->format('Y-m-d'), 'fim' => $fim?->format('Y-m-d')];
+        }
+        return $periodos === [] ? null : $periodos;
+    }
+
+    private static function telefone(array $identificacao): ?string
+    {
+        foreach (N::lista(N::caminho($identificacao, 'Telefones.Telefone')) as $t) {
+            if (is_array($t) && strtolower((string) ($t['IndicadorFax'] ?? '')) !== 'sim' && ($n = N::texto($t['NumeroTelefone'] ?? null))) {
+                return N::telefone($n);
+            }
+        }
+        return null;
+    }
+
+    private static function https(?string $url): ?string
+    {
+        return $url === null ? null : (preg_replace('#^http://#', 'https://', $url) ?? $url);
     }
 }

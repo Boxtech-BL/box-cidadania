@@ -17,7 +17,7 @@ use PDO;
  * Quem chama é o workflow .github/workflows/coleta-agendada.yml, com a chave CRON_CHAVE do .env
  * no cabeçalho X-Cron-Chave (ou em ?chave=, para agendadores que só aceitam um endereço).
  *
- *   /tarefas/coletar              o que estiver agendado para esta hora; ?forcar=1 roda tudo; &casa=camara|senado; &so=pauta|resultados|parlamentares
+ *   /tarefas/coletar              o que estiver agendado para esta hora; ?forcar=1 roda tudo; &casa=camara|senado; &so=parlamentares|cadastro|pauta|resultados|presenca
  *   /tarefas/historico            um lote da carga histórica das votações (JSON); ?segundos=45 (10 a 240); &casa=camara|senado;
  *                                 &inicio=AAAA-MM-DD só na primeira chamada ou com &reiniciar=1 (padrão 2021-12-01)
  *   /tarefas/limpeza              limpeza diária

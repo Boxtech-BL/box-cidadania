@@ -1,0 +1,7 @@
+{"dados": [
+  {"id": 204500, "siglaPartido": "PARTA", "dataHora": "2025-03-10T10:00", "situacao": "Exercício", "descricaoStatus": "Reassunção"},
+  {"id": 204500, "siglaPartido": "PARTX", "dataHora": "2023-02-01T00:00", "situacao": null, "descricaoStatus": "Nome no início da legislatura"},
+  {"id": 204500, "siglaPartido": "PARTX", "dataHora": "2023-02-01T12:05", "situacao": "Exercício", "descricaoStatus": "Posse"},
+  {"id": 204500, "siglaPartido": "PARTA", "dataHora": "2024-04-02T15:00", "situacao": "Exercício", "descricaoStatus": "Alteração de partido"},
+  {"id": 204500, "siglaPartido": "PARTA", "dataHora": "2024-09-01T09:00", "situacao": "Licença", "descricaoStatus": "Afastamento - licença para tratar de interesse particular"}
+]}

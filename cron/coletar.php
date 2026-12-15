@@ -9,7 +9,7 @@ declare(strict_types=1);
 //   php cron/coletar.php                    o que estiver agendado para esta hora (ver src/Coleta/AgendaColeta.php)
 //   php cron/coletar.php --forcar           tudo agora
 //   php cron/coletar.php --forcar --casa=camara
-//   php cron/coletar.php --forcar --so=pauta   (pauta, resultados ou parlamentares)
+//   php cron/coletar.php --forcar --so=pauta   (parlamentares, cadastro, pauta, resultados ou presenca)
 
 if (PHP_SAPI !== 'cli') {
     http_response_code(403);

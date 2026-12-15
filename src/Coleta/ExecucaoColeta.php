@@ -16,7 +16,7 @@ use PDO;
 final class ExecucaoColeta
 {
     public const CASAS = ['camara', 'senado'];
-    public const TAREFAS = ['parlamentares', 'pauta', 'resultados'];
+    public const TAREFAS = ['parlamentares', 'cadastro', 'pauta', 'resultados', 'presenca'];
 
     /** @param array<string, Fonte> $fontes casa => fonte */
     public function __construct(
@@ -60,21 +60,27 @@ final class ExecucaoColeta
                 }
                 $vazia = $this->pdo->prepare('SELECT NOT EXISTS (SELECT 1 FROM parlamentares WHERE casa = ?)');
                 $vazia->execute([$casa]);
+                // Agendamento: parlamentares 1x por semana; cadastro toda hora enquanto houver cadastro vencido
+                // (em lotes); presença quando algo que ela usa mudou nesta rodada ou quando ainda não foi calculada.
+                $mudou = false;
                 $tarefas = [
-                    'parlamentares' => [$plano['parlamentares'] || (bool) $vazia->fetchColumn(), fn () => (new ColetorParlamentares($this->pdo))->coletar($fonte)],
-                    'pauta' => [$plano['pauta'], fn () => (new ColetorPauta($this->pdo, $this->relogio))->coletar($fonte)],
-                    'resultados' => [$plano['resultados'], fn () => (new ColetorResultados($this->pdo, $this->relogio))->coletar($fonte)],
+                    'parlamentares' => [fn () => $plano['parlamentares'] || (bool) $vazia->fetchColumn(), fn () => (new ColetorParlamentares($this->pdo))->coletar($fonte)],
+                    'cadastro' => [fn () => ColetorCadastro::temPendentes($this->pdo, $casa), fn () => (new ColetorCadastro($this->pdo))->coletar($fonte)],
+                    'pauta' => [fn () => $plano['pauta'], fn () => (new ColetorPauta($this->pdo, $this->relogio))->coletar($fonte)],
+                    'resultados' => [fn () => $plano['resultados'], fn () => (new ColetorResultados($this->pdo, $this->relogio))->coletar($fonte)],
+                    'presenca' => [fn () => $mudou || $this->presencaPendente($casa), fn () => Presenca::recalcular($this->pdo, $casa, $this->relogio->agora())],
                 ];
                 foreach ($tarefas as $tipo => [$agendada, $tarefa]) {
                     if ($soTarefa !== null && $soTarefa !== $tipo) {
                         continue;
                     }
-                    if (!$agendada && !$forcar) {
+                    if (!$forcar && !$agendada()) {
                         continue;
                     }
                     $rodadas++;
                     try {
                         $resumo = $registro->executar($casa, $tipo, $tarefa);
+                        $mudou = $mudou || in_array($tipo, ['parlamentares', 'cadastro', 'resultados'], true);
                         $saida(date('c') . " {$casa} {$tipo}: " . json_encode($resumo, JSON_UNESCAPED_UNICODE));
                     } catch (\Throwable $e) {
                         $falhou = true;
@@ -93,5 +99,12 @@ final class ExecucaoColeta
                 fclose($trava);
             }
         }
+    }
+
+    private function presencaPendente(string $casa): bool
+    {
+        $stmt = $this->pdo->prepare('SELECT EXISTS (SELECT 1 FROM parlamentares WHERE casa = ? AND em_exercicio AND presenca_calculada_em IS NULL)');
+        $stmt->execute([$casa]);
+        return (bool) $stmt->fetchColumn();
     }
 }

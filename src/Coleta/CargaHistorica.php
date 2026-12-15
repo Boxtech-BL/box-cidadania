@@ -101,6 +101,7 @@ final class CargaHistorica
         $concluida = $dia > $fim && $this->semDetalhesPendentes($casa);
         if ($concluida && $estado['concluida_em'] === null) {
             $this->pdo->prepare('UPDATE carga_historica SET concluida_em = now(), atualizada_em = now() WHERE casa = ?')->execute([$casa]);
+            Presenca::recalcular($this->pdo, $casa); // a presença passa a contar as votações antigas
         }
         return [
             'inicio' => $estado['inicio'],

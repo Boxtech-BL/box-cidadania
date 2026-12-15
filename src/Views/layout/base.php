@@ -16,7 +16,9 @@
   <header class="topo">
     <a class="marca" href="<?= e($url('/')) ?>"><?= e($appNome) ?></a>
     <nav aria-label="Principal">
+      <a href="<?= e($url('/proposicoes')) ?>">Proposições</a>
       <?php if ($usuario): ?>
+        <a href="<?= e($url('/meus-votos')) ?>">Meus votos</a>
         <a href="<?= e($url('/conta')) ?>">Minha conta</a>
         <form method="post" action="<?= e($url('/sair')) ?>" class="inline">
           <input type="hidden" name="_csrf" value="<?= e($csrf) ?>">

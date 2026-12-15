@@ -26,7 +26,6 @@ final class AuthController
 
     public function registrar(Router $r): void
     {
-        $r->get('/', fn (Request $q) => $this->inicio());
         $r->get('/cadastro', fn (Request $q) => $this->pagina('auth/cadastro', ['dados' => [], 'erros' => []]));
         $r->post('/cadastro', fn (Request $q) => $this->protegido($q, fn () => $this->cadastrar($q)));
         $r->get('/verificar-email', fn (Request $q) => $this->verificarEmail($q));
@@ -62,11 +61,6 @@ final class AuthController
             $this->sessao->remover('usuario_id');
         }
         return $usuario;
-    }
-
-    private function inicio(): Response
-    {
-        return $this->pagina('paginas/inicio', ['sessoes' => (new \BoxCidadania\Pauta\PautaSemana($this->pdo))->sessoes()]);
     }
 
     private function cadastrar(Request $q): Response
@@ -249,6 +243,12 @@ final class AuthController
             'municipioUsuario' => $usuario && $usuario['municipio'] ? $this->nomeMunicipio((int) $usuario['municipio']) : null,
         ]);
         return new Response($html, $status);
+    }
+
+    /** @param array<string, mixed> $usuario */
+    public function municipioUsuario(array $usuario): ?string
+    {
+        return $usuario['municipio'] ? $this->nomeMunicipio((int) $usuario['municipio']) : null;
     }
 
     private function nomeMunicipio(int $codigo): ?string

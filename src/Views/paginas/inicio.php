@@ -17,8 +17,10 @@
   <?php if (empty($sessoes)): ?>
     <p class="vazio">Nenhuma sessão deliberativa marcada na Câmara ou no Senado nos próximos 7 dias.</p>
   <?php else: ?>
-    <p class="nota">A votação no app abre em breve. Por enquanto, veja o que está na pauta.</p>
+    <p class="nota">Projetos de lei, PECs, projetos de lei complementar, medidas provisórias e projetos de decreto legislativo. A votação no app fica aberta até o início da sessão. <a href="<?= e($url('/proposicoes')) ?>">Ver todas as proposições</a></p>
     <?php
+    $opcoes = \BoxCidadania\Votacao\VotacaoService::VOTOS;
+    $meusVotos = $meusVotos ?? [];
     $nomesCasa = ['camara' => 'Câmara dos Deputados', 'senado' => 'Senado Federal'];
     $diasSemana = ['domingo', 'segunda-feira', 'terça-feira', 'quarta-feira', 'quinta-feira', 'sexta-feira', 'sábado'];
     ?>
@@ -26,14 +28,21 @@
       <article class="sessao">
         <h3><?= e($nomesCasa[$sessao['casa']] ?? $sessao['casa']) ?>
           <small><?= e($diasSemana[(int) $sessao['data_sessao']->format('w')] . ', ' . $sessao['data_sessao']->format('d/m') . ' às ' . $sessao['data_sessao']->format('H\hi')) ?></small></h3>
-        <?php if ($sessao['itens'] === []): ?>
+        <?php if ($sessao['itens'] === [] && !$sessao['pauta_divulgada']): ?>
           <p class="vazio">Pauta ainda não divulgada.</p>
+        <?php elseif ($sessao['itens'] === []): ?>
+          <p class="vazio">Nenhum projeto para votar nesta sessão (só requerimentos e outros itens de procedimento).</p>
         <?php else: ?>
           <ul class="pauta">
             <?php foreach ($sessao['itens'] as $item): ?>
               <li>
-                <strong><?php if ($item['link']): ?><a href="<?= e($item['link']) ?>" rel="noopener" target="_blank"><?= e(\BoxCidadania\Pauta\PautaSemana::identificacao($item)) ?></a><?php else: ?><?= e(\BoxCidadania\Pauta\PautaSemana::identificacao($item)) ?><?php endif; ?></strong>
+                <strong><?php require __DIR__ . '/../votacao/_identificacao.php'; ?></strong>
                 <?php if ($item['situacao_item'] === 'votado'): ?><span class="selo">votado</span><?php endif; ?>
+                <?php if (isset($meusVotos[(int) $item['id']])): ?>
+                  <span class="selo meu-voto">seu voto: <?= e(mb_strtolower($opcoes[$meusVotos[(int) $item['id']]])) ?></span>
+                <?php elseif ($item['aberta']): ?>
+                  <a class="selo acao" href="<?= e($url('/proposicao?id=' . (int) $item['id'] . '#votar')) ?>">votar</a>
+                <?php endif; ?>
                 <p><?= e($item['resumo'] !== null && $item['resumo_revisado_em'] !== null ? $item['resumo'] : $item['ementa']) ?></p>
               </li>
             <?php endforeach; ?>

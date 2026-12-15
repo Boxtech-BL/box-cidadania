@@ -16,6 +16,9 @@ use BoxCidadania\Http\Response;
 use BoxCidadania\Http\Router;
 use BoxCidadania\Http\Sessao;
 use BoxCidadania\Http\View;
+use BoxCidadania\Http\VotacaoController;
+use BoxCidadania\Pauta\PautaSemana;
+use BoxCidadania\Votacao\VotacaoService;
 use BoxCidadania\Mail\LogMailer;
 use BoxCidadania\Mail\Mailer;
 use BoxCidadania\Mail\SmtpMailer;
@@ -31,6 +34,7 @@ final class App
 {
     public readonly AuthService $auth;
     public readonly Router $router;
+    public readonly VotacaoService $votacao;
     public readonly string $prefixo;
 
     public function __construct(
@@ -62,7 +66,10 @@ final class App
             'url' => static fn (string $caminho): string => $prefixo . $caminho,
         ]);
         $this->router = new Router();
-        (new AuthController($this->auth, $sessao, $view, $pdo, $prefixo))->registrar($this->router);
+        $paginas = new AuthController($this->auth, $sessao, $view, $pdo, $prefixo);
+        $paginas->registrar($this->router);
+        $this->votacao = new VotacaoService($pdo, Pseudonimo::doAmbiente(), $relogio, Env::int('RESULTADO_MINIMO', 100));
+        (new VotacaoController($this->votacao, $paginas, $sessao, $prefixo, new PautaSemana($pdo, $relogio)))->registrar($this->router);
         (new CronController($pdo, $fontesColeta ?? self::fontesColeta(...), Env::get('CRON_CHAVE'), $relogio))->registrar($this->router);
     }
 

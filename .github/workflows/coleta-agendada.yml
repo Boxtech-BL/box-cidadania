@@ -7,6 +7,10 @@
 # Variable opcional: CIDADANIA_URL (padrão https://www.boxtech.com.br/cidadania).
 #
 # Rodar na hora: Actions > Coleta agendada > Run workflow (por padrão força a coleta completa).
+#
+# O GitHub só agenda workflows do ramo padrão (main) e registra o horário quando um push no main
+# altera este arquivo. Se o ramo padrão mudar ou os horários pararem de aparecer em Actions,
+# faça um commit que mexa aqui.
 name: Coleta agendada
 
 on:

@@ -60,6 +60,8 @@ Testes::add('carga histórica câmara: dia a dia, só PL/PEC/..., proposição e
     igual(true, $v['nominal']);
     igual(3, (int) $pdo->query("SELECT count(*) FROM orientacoes_bancadas WHERE votacao_id = {$v['id']}")->fetchColumn());
 
+    igual('PARTA', $pdo->query("SELECT partido FROM votos_parlamentares WHERE votacao_id = {$v['id']} AND parlamentar_id = 204500")->fetchColumn(),
+        'o voto guarda o partido da época');
     igual(['NOVOPART', true], array_values($pdo->query("SELECT partido, em_exercicio FROM parlamentares WHERE casa = 'camara' AND id = 204500")->fetch(PDO::FETCH_NUM)));
     igual(['PARTB', false], array_values($pdo->query("SELECT partido, em_exercicio FROM parlamentares WHERE casa = 'camara' AND id = 204510")->fetch(PDO::FETCH_NUM)));
 

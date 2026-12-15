@@ -14,3 +14,6 @@ CREATE TABLE carga_historica (
 
 -- A lista de proposições ordena as encerradas pela data da última votação.
 CREATE INDEX proposicoes_data_votacao_idx ON proposicoes (data_votacao DESC NULLS LAST);
+
+-- Partido do parlamentar na data do voto (parlamentares.partido guarda só o atual; em 5 anos há muita troca).
+ALTER TABLE votos_parlamentares ADD COLUMN partido TEXT;

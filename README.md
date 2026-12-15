@@ -58,7 +58,7 @@ Para a comparação com a votação real valer também para matérias já votada
 
 - **Como rodar**: Actions > Carga histórica > Run workflow. O workflow chama `/tarefas/historico` (mesma `CRON_CHAVE`) várias vezes seguidas; cada chamada grava dias inteiros por cerca de 45 s e o servidor guarda o próximo dia em `carga_historica`. Se parar no meio, rode de novo: continua de onde parou. Com SSH: `php cron/carga_historica.php`.
 - **O que entra**: só votações ligadas a PL, PEC, PLP, MPV, PDL e PLV. A proposição entra encerrada (votação no app fechada) e aparece em "Todas as proposições" ordenada pela data da última votação. Na Câmara a fonte é `/votacoes?idOrgao=180` dia a dia; no Senado, o serviço novo `/dadosabertos/votacao` (o `/plenario/lista/votacao` está marcado como descontinuado).
-- **Parlamentares que saíram do mandato** entram pelos votos com `em_exercicio = falso` e aparecem só nas votações em que votaram. Um voto antigo não troca o partido atual de quem está no mandato.
+- **Parlamentares que saíram do mandato** entram pelos votos com `em_exercicio = falso` e aparecem só nas votações em que votaram. Um voto antigo não troca o partido atual de quem está no mandato; o partido da época fica em `votos_parlamentares.partido`.
 - **Volume estimado**: ~7 mil votações e ~1,5 milhão de votos individuais (Câmara ~420 por votação nominal), algo como 150 a 250 MB com índices. `/tarefas/status` mostra o andamento e o espaço de cada tabela.
 ### O que a etapa 4 entrega (votação e resultados)
 

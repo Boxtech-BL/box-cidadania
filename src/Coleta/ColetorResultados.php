@@ -133,10 +133,10 @@ final class ColetorResultados
             foreach (array_chunk($v['votos'], 250) as $lote) {
                 $params = [];
                 foreach ($lote as $voto) {
-                    array_push($params, $votacaoId, $casa, $voto['parlamentar_id'], $voto['voto']);
+                    array_push($params, $votacaoId, $casa, $voto['parlamentar_id'], $voto['voto'], $voto['partido']);
                 }
-                $pdo->prepare('INSERT INTO votos_parlamentares (votacao_id, casa, parlamentar_id, voto) VALUES '
-                    . implode(', ', array_fill(0, count($lote), '(?, ?, ?, ?)')) . ' ON CONFLICT DO NOTHING')->execute($params);
+                $pdo->prepare('INSERT INTO votos_parlamentares (votacao_id, casa, parlamentar_id, voto, partido) VALUES '
+                    . implode(', ', array_fill(0, count($lote), '(?, ?, ?, ?, ?)')) . ' ON CONFLICT DO NOTHING')->execute($params);
                 $resumo['votos'] += count($lote);
             }
             $insOri = $pdo->prepare('INSERT INTO orientacoes_bancadas (votacao_id, bancada, orientacao) VALUES (?, ?, ?) ON CONFLICT DO NOTHING');

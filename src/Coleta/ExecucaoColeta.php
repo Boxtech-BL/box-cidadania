@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace BoxCidadania\Coleta;
 
+use BoxCidadania\Estatisticas\Recalculo;
 use BoxCidadania\Support\Clock;
 use BoxCidadania\Support\Log;
 use PDO;
@@ -91,6 +92,16 @@ final class ExecucaoColeta
             }
             if ($rodadas === 0) {
                 $saida(date('c') . ' coleta: nada agendado para esta hora');
+            } else {
+                // Estatísticas recalculadas a cada coleta (tabelas estat_*). Uma falha aqui não desfaz a coleta.
+                try {
+                    $r = (new Recalculo($this->pdo))->recalcular();
+                    $saida(date('c') . ' estatisticas: ' . json_encode($r, JSON_UNESCAPED_UNICODE));
+                } catch (\Throwable $e) {
+                    $falhou = true;
+                    $codigo = Log::erro('estatisticas', $e);
+                    $saida(date('c') . " estatisticas: FALHA ({$codigo}) " . $e->getMessage());
+                }
             }
             return ['ocupado' => false, 'falhou' => $falhou, 'rodadas' => $rodadas];
         } finally {

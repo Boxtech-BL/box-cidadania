@@ -10,7 +10,9 @@ use BoxCidadania\Coleta\Camara\CamaraFonte;
 use BoxCidadania\Coleta\ClienteHttpCurl;
 use BoxCidadania\Coleta\Senado\SenadoFonte;
 use BoxCidadania\Http\AuthController;
+use BoxCidadania\Estatisticas\ConsultaEstatisticas;
 use BoxCidadania\Http\CronController;
+use BoxCidadania\Http\EstatisticasController;
 use BoxCidadania\Http\ParlamentaresController;
 use BoxCidadania\Http\Request;
 use BoxCidadania\Http\Response;
@@ -72,6 +74,7 @@ final class App
         $paginas = new AuthController($this->auth, $sessao, $view, $pdo, $prefixo);
         $paginas->registrar($this->router);
         $this->votacao = new VotacaoService($pdo, Pseudonimo::doAmbiente(), $relogio, Env::int('RESULTADO_MINIMO', 100));
+        (new EstatisticasController(new ConsultaEstatisticas($pdo), $paginas))->registrar($this->router);
         (new VotacaoController($this->votacao, $paginas, $sessao, $prefixo, new PautaSemana($pdo, $relogio), new VotacoesDoDia($pdo, $relogio)))->registrar($this->router);
         (new ParlamentaresController(new Parlamentares($pdo), $paginas))->registrar($this->router);
         (new CronController($pdo, $fontesColeta ?? self::fontesColeta(...), Env::get('CRON_CHAVE'), $relogio))->registrar($this->router);

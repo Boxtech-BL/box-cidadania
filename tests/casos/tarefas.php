@@ -48,6 +48,8 @@ Testes::add('tarefas: coletar pelo endereço grava a execução e o status mostr
     $r = $app->atender(new Request('POST', '/tarefas/coletar', ['forcar' => '1', 'so' => 'pauta', 'chave' => CHAVE_TESTE]));
     igual(200, $r->status, $r->corpo);
     afirmar(str_contains($r->corpo, 'senado pauta:'), $r->corpo);
+    afirmar(str_contains($r->corpo, 'estatisticas: {'), 'estatísticas recalculadas no fim da coleta: ' . $r->corpo);
+    afirmar((bool) $pdo->query('SELECT 1 FROM estat_atualizacao')->fetchColumn());
 
     $status = $app->atender(new Request('GET', '/tarefas/status', [], [], '1.1.1.1', $cab));
     igual(200, $status->status);

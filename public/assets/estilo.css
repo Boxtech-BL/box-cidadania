@@ -22,7 +22,7 @@ h1 { font-size: 1.6rem; line-height: 1.25; }
 .formulario { display: grid; gap: 6px; max-width: 460px; }
 .formulario label { font-weight: 600; margin-top: 8px; }
 .formulario label.marcar { font-weight: 400; display: flex; gap: 8px; align-items: flex-start; }
-input[type=email], input[type=password], input[type=search], select { font: inherit; padding: 10px; border: 1px solid var(--borda); border-radius: 6px; background: var(--fundo); color: var(--texto); width: 100%; }
+input[type=email], input[type=password], input[type=search], input[type=date], select { font: inherit; padding: 10px; border: 1px solid var(--borda); border-radius: 6px; background: var(--fundo); color: var(--texto); width: 100%; }
 input[aria-invalid=true] { border-color: var(--erro); }
 input[type=checkbox] { width: 20px; height: 20px; margin-top: 2px; flex: none; }
 .botao { display: inline-block; font: inherit; font-weight: 600; padding: 10px 16px; border-radius: 6px; border: 0; background: var(--primaria); color: var(--primaria-texto); text-decoration: none; cursor: pointer; margin-top: 12px; }
@@ -69,6 +69,14 @@ h1 small { display: block; font-size: 14px; margin-top: 4px; }
 .tabela th, .tabela td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--borda); }
 .tabela thead th { color: var(--suave); font-weight: 600; }
 
+.rolagem { overflow-x: auto; }
+.rolagem .tabela td, .rolagem .tabela th { white-space: nowrap; }
+.ranking { padding-left: 24px; }
+.ranking li { padding: 6px 0; border-bottom: 1px solid var(--borda); }
+.tipos { margin: 12px 0 16px; }
+.tipos summary { cursor: pointer; font-weight: 600; color: var(--primaria); }
+.tipos .ficha { margin-top: 8px; }
+h2 small { font-weight: 400; font-size: 14px; }
 /* Parlamentares */
 .parlamentares { list-style: none; padding: 0; margin: 0; display: grid; gap: 12px; }
 .parlamentares li { display: flex; gap: 12px; align-items: flex-start; }

@@ -1,0 +1,62 @@
+<?php
+
+declare(strict_types=1);
+
+use BoxCidadania\App;
+use BoxCidadania\Coleta\Senado\SenadoFonte;
+use BoxCidadania\Http\Request;
+use BoxCidadania\Http\Sessao;
+use BoxCidadania\Mail\LogMailer;
+use BoxCidadania\Support\Env;
+
+const CHAVE_TESTE = 'chave-do-agendador-de-teste-0123456789';
+
+function appTarefas(PDO $pdo, ?string $chave): App
+{
+    Env::definir('CRON_CHAVE', $chave ?? '');
+    $fontes = fn () => ['senado' => new SenadoFonte(new ClienteFixture(['senado'], ['#/plenario/agenda/dia/\d{8}\.json$#' => ['AgendaPlenario' => ['Metadados' => []]]]))];
+    try {
+        return new App($pdo, new Sessao(false), new LogMailer(), relogioEm('2026-11-24 15:30'), $fontes);
+    } finally {
+        Env::definir('CRON_CHAVE', '');
+    }
+}
+
+Testes::add('tarefas: sem chave no .env os endereços não existem; chave errada é recusada', function (PDO $pdo) {
+    igual(404, appTarefas($pdo, null)->atender(new Request('POST', '/tarefas/coletar'))->status);
+    igual(404, appTarefas($pdo, 'curta')->atender(new Request('GET', '/tarefas/status', ['chave' => 'curta']))->status, 'chave com menos de 32');
+    $app = appTarefas($pdo, CHAVE_TESTE);
+    igual(403, $app->atender(new Request('POST', '/tarefas/coletar'))->status, 'sem chave');
+    igual(403, $app->atender(new Request('POST', '/tarefas/coletar', [], [], '1.1.1.1', ['x-cron-chave' => CHAVE_TESTE . 'x']))->status);
+    igual(422, $app->atender(new Request('POST', '/tarefas/coletar', ['casa' => 'stf'], [], '1.1.1.1', ['x-cron-chave' => CHAVE_TESTE]))->status);
+    igual(0, (int) $pdo->query('SELECT count(*) FROM coleta_execucoes')->fetchColumn(), 'nada rodou');
+});
+
+Testes::add('tarefas: coletar pelo endereço grava a execução e o status mostra as contagens', function (PDO $pdo) {
+    $app = appTarefas($pdo, CHAVE_TESTE);
+    $cab = ['x-cron-chave' => CHAVE_TESTE];
+
+    // 15h30 de terça sem sessão marcada: só os parlamentares (tabela vazia) rodam.
+    $r = $app->atender(new Request('POST', '/tarefas/coletar', [], [], '1.1.1.1', $cab));
+    igual(200, $r->status, $r->corpo);
+    afirmar(str_contains($r->corpo, 'senado parlamentares:'), $r->corpo);
+    afirmar(!str_contains($r->corpo, 'senado pauta'), 'pauta fora do horário');
+
+    $r = $app->atender(new Request('POST', '/tarefas/coletar', ['forcar' => '1', 'so' => 'pauta', 'chave' => CHAVE_TESTE]));
+    igual(200, $r->status, $r->corpo);
+    afirmar(str_contains($r->corpo, 'senado pauta:'), $r->corpo);
+
+    $status = $app->atender(new Request('GET', '/tarefas/status', [], [], '1.1.1.1', $cab));
+    igual(200, $status->status);
+    $dados = json_decode($status->corpo, true);
+    afirmar(($dados['contagens']['parlamentares']['senado'] ?? 0) > 0, $status->corpo);
+    igual(['pauta', 'parlamentares'], array_column($dados['execucoes'], 'tipo'));
+    igual(true, $dados['execucoes'][0]['sucesso']);
+    afirmar(is_array($dados['execucoes'][0]['resumo']));
+});
+
+Testes::add('tarefas: limpeza pelo endereço', function (PDO $pdo) {
+    $r = appTarefas($pdo, CHAVE_TESTE)->atender(new Request('POST', '/tarefas/limpeza', [], [], '1.1.1.1', ['x-cron-chave' => CHAVE_TESTE]));
+    igual(200, $r->status, $r->corpo);
+    afirmar(str_contains($r->corpo, 'limpeza:'), $r->corpo);
+});

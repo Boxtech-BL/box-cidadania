@@ -1,0 +1,73 @@
+# Chama a coleta da Câmara e do Senado de hora em hora, e a limpeza 1x por dia, no servidor da Locaweb.
+# Motivo: na hospedagem compartilhada da Locaweb o cron do painel só roda das 2h às 3h da manhã.
+#
+# Precisa da MESMA chave em dois lugares (gere com: php -r "echo bin2hex(random_bytes(32));"):
+#   1. no .env do servidor (public_html/cidadania/.env):  CRON_CHAVE=...
+#   2. em Settings > Secrets and variables > Actions > Secrets:  CRON_CHAVE
+# Variable opcional: CIDADANIA_URL (padrão https://www.boxtech.com.br/cidadania).
+#
+# Rodar na hora: Actions > Coleta agendada > Run workflow (por padrão força a coleta completa).
+name: Coleta agendada
+
+on:
+  schedule:
+    # Horários em UTC. Brasília = UTC-3: de 7h às 22h, no minuto 7 (o script decide o que rodar em cada hora).
+    - cron: '7 0,1,10-23 * * *'
+    # Limpeza diária às 2h37 de Brasília.
+    - cron: '37 5 * * *'
+  workflow_dispatch:
+    inputs:
+      tarefa:
+        description: 'O que rodar'
+        type: choice
+        options: [coletar, status, limpeza]
+        default: coletar
+      forcar:
+        description: 'Coletar tudo agora, fora do horário agendado'
+        type: boolean
+        default: true
+
+concurrency:
+  group: coleta-agendada
+  cancel-in-progress: false
+
+jobs:
+  chamar:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      CHAVE: ${{ secrets.CRON_CHAVE }}
+      URL: ${{ vars.CIDADANIA_URL || 'https://www.boxtech.com.br/cidadania' }}
+      TAREFA: ${{ github.event.schedule == '37 5 * * *' && 'limpeza' || inputs.tarefa || 'coletar' }}
+      FORCAR: ${{ inputs.forcar && '1' || '0' }}
+    steps:
+      - name: Conferir a chave
+        run: |
+          if [ -z "$CHAVE" ]; then
+            echo "::error::CRON_CHAVE não chegou ao workflow. Crie em Settings > Secrets and variables > Actions > aba Secrets, com o mesmo valor do .env do servidor."
+            exit 1
+          fi
+          echo "CRON_CHAVE: ok; tarefa: $TAREFA; forçar: $FORCAR"
+
+      - name: Rodar a tarefa
+        if: env.TAREFA != 'status'
+        run: |
+          caminho="tarefas/$TAREFA"
+          [ "$TAREFA" = coletar ] && caminho="$caminho?forcar=$FORCAR"
+          codigo=$(curl -sS -o resposta.txt -w '%{http_code}' --max-time 600 -X POST \
+            -H "X-Cron-Chave: $CHAVE" -A 'BoxCidadania-agendador/1.0' "$URL/$caminho" || echo 000)
+          cat resposta.txt 2>/dev/null; echo; echo "HTTP $codigo"
+          case "$codigo" in
+            200) ;;
+            502|504|000) echo "::warning::O servidor não respondeu a tempo ($codigo). A coleta segue rodando lá; confira o passo seguinte ou rode de novo com a tarefa 'status'." ;;
+            403) echo "::error::Chave recusada: a CRON_CHAVE do GitHub é diferente da do .env do servidor."; exit 1 ;;
+            404) echo "::error::Endereço não encontrado: falta CRON_CHAVE (com 32+ caracteres) no .env do servidor, ou a publicação ainda não chegou."; exit 1 ;;
+            *) echo "::error::Falha na tarefa (HTTP $codigo). Detalhes em storage/logs/erros-AAAA-MM.log no servidor."; exit 1 ;;
+          esac
+
+      - name: Situação da coleta
+        if: always() && env.CHAVE != '' && (env.TAREFA != 'limpeza')
+        run: |
+          curl -sS --max-time 60 -H "X-Cron-Chave: $CHAVE" -A 'BoxCidadania-agendador/1.0' "$URL/tarefas/status" -o status.json
+          jq -r '"Agora no servidor: \(.agora)", "", "Registros por casa:", (.contagens | to_entries[] | "  \(.key): \(.value)"), "", "Últimas execuções:", (.execucoes[:12][] | "  \(.iniciada_em[0:19]) \(.casa) \(.tipo) \(if .sucesso == true then "ok" elif .sucesso == false then "FALHA" else "rodando" end) \(.resumo // .erro // "" | tostring | .[0:300])")' status.json \
+            || cat status.json

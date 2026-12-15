@@ -1,0 +1,97 @@
+<?php
+
+declare(strict_types=1);
+
+namespace BoxCidadania\Coleta;
+
+use BoxCidadania\Support\Clock;
+use BoxCidadania\Support\Log;
+use PDO;
+
+/**
+ * Uma rodada da coleta (o que o cron de hora em hora faz), usada pela linha de comando
+ * (cron/coletar.php) e pelo endereço protegido por chave (/tarefas/coletar).
+ * O próprio AgendaColeta decide o que rodar em cada hora, a menos que $forcar seja true.
+ */
+final class ExecucaoColeta
+{
+    public const CASAS = ['camara', 'senado'];
+    public const TAREFAS = ['parlamentares', 'pauta', 'resultados'];
+
+    /** @param array<string, Fonte> $fontes casa => fonte */
+    public function __construct(
+        private PDO $pdo,
+        private array $fontes,
+        private Clock $relogio = new Clock(),
+        private ?string $arquivoTrava = null,
+    ) {
+    }
+
+    /**
+     * @param callable(string): void $saida recebe uma linha por tarefa
+     * @return array{ocupado: bool, falhou: bool, rodadas: int}
+     */
+    public function rodar(bool $forcar = false, ?string $soCasa = null, ?string $soTarefa = null, ?callable $saida = null): array
+    {
+        $saida ??= static function (string $linha): void {
+        };
+
+        // Uma execução por vez: se a anterior ainda estiver rodando, esta sai.
+        $trava = null;
+        if ($this->arquivoTrava !== null) {
+            $trava = fopen($this->arquivoTrava, 'c');
+            if ($trava === false || !flock($trava, LOCK_EX | LOCK_NB)) {
+                $saida(date('c') . ' coleta: execução anterior ainda em andamento');
+                return ['ocupado' => true, 'falhou' => false, 'rodadas' => 0];
+            }
+        }
+
+        try {
+            $temSessaoHoje = (bool) $this->pdo->query("SELECT 1 FROM sessoes_plenario WHERE NOT cancelada
+                AND data_sessao >= date_trunc('day', now()) AND data_sessao < date_trunc('day', now()) + interval '1 day' LIMIT 1")->fetchColumn();
+            $plano = AgendaColeta::oQueRodar($this->relogio->agora(), $temSessaoHoje);
+
+            $registro = new RegistroColeta($this->pdo);
+            $falhou = false;
+            $rodadas = 0;
+            foreach ($this->fontes as $casa => $fonte) {
+                if ($soCasa !== null && $soCasa !== $casa) {
+                    continue;
+                }
+                $vazia = $this->pdo->prepare('SELECT NOT EXISTS (SELECT 1 FROM parlamentares WHERE casa = ?)');
+                $vazia->execute([$casa]);
+                $tarefas = [
+                    'parlamentares' => [$plano['parlamentares'] || (bool) $vazia->fetchColumn(), fn () => (new ColetorParlamentares($this->pdo))->coletar($fonte)],
+                    'pauta' => [$plano['pauta'], fn () => (new ColetorPauta($this->pdo, $this->relogio))->coletar($fonte)],
+                    'resultados' => [$plano['resultados'], fn () => (new ColetorResultados($this->pdo, $this->relogio))->coletar($fonte)],
+                ];
+                foreach ($tarefas as $tipo => [$agendada, $tarefa]) {
+                    if ($soTarefa !== null && $soTarefa !== $tipo) {
+                        continue;
+                    }
+                    if (!$agendada && !$forcar) {
+                        continue;
+                    }
+                    $rodadas++;
+                    try {
+                        $resumo = $registro->executar($casa, $tipo, $tarefa);
+                        $saida(date('c') . " {$casa} {$tipo}: " . json_encode($resumo, JSON_UNESCAPED_UNICODE));
+                    } catch (\Throwable $e) {
+                        $falhou = true;
+                        $codigo = Log::erro("coleta {$casa} {$tipo}", $e);
+                        $saida(date('c') . " {$casa} {$tipo}: FALHA ({$codigo}) " . $e->getMessage());
+                    }
+                }
+            }
+            if ($rodadas === 0) {
+                $saida(date('c') . ' coleta: nada agendado para esta hora');
+            }
+            return ['ocupado' => false, 'falhou' => $falhou, 'rodadas' => $rodadas];
+        } finally {
+            if ($trava !== null) {
+                flock($trava, LOCK_UN);
+                fclose($trava);
+            }
+        }
+    }
+}

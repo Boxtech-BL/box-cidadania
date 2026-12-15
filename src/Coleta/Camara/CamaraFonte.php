@@ -5,13 +5,13 @@ declare(strict_types=1);
 namespace BoxCidadania\Coleta\Camara;
 
 use BoxCidadania\Coleta\ClienteHttp;
-use BoxCidadania\Coleta\Fonte;
+use BoxCidadania\Coleta\FonteHistorica;
 use BoxCidadania\Coleta\Normaliza as N;
 
 /**
  * API de Dados Abertos da Câmara dos Deputados (https://dadosabertos.camara.leg.br/api/v2, Swagger em /swagger/api.html).
  */
-final class CamaraFonte implements Fonte
+final class CamaraFonte implements FonteHistorica
 {
     public const BASE = 'https://dadosabertos.camara.leg.br/api/v2';
     /** Órgão do Plenário na API (GET /orgaos?sigla=PLEN). Em /eventos, siglaOrgao dá HTTP 400. */
@@ -132,29 +132,74 @@ final class CamaraFonte implements Fonte
     public function votacoes(string $eventoId, \DateTimeImmutable $dataSessao, callable $interessa): array
     {
         $lista = N::lista($this->http->getJson("{$this->base}/eventos/{$eventoId}/votacoes")['dados'] ?? []);
+        return $this->montar($lista, $eventoId, $dataSessao, static fn (array $ids, array $materias): bool => $interessa($ids), 3600);
+    }
+
+    public function votacoesDoDia(\DateTimeImmutable $dia, callable $interessa): array
+    {
+        $url = $this->base . '/votacoes?' . http_build_query([
+            'idOrgao' => self::ID_PLENARIO,
+            'dataInicio' => $dia->format('Y-m-d'),
+            'dataFim' => $dia->format('Y-m-d'),
+            'ordem' => 'ASC',
+            'ordenarPor' => 'dataHoraRegistro',
+            'itens' => 100,
+        ]);
+        return $this->montar($this->paginar($url, 0), null, $dia->setTime(12, 0),
+            static fn (array $ids, array $materias): bool => $interessa($materias), 0); // sem cache: são milhares de votações
+    }
+
+    /**
+     * Completa cada votação da lista com o detalhe, os votos e as orientações.
+     * @param list<array<string, mixed>> $lista
+     * @param callable(list<int>, list<array<string, mixed>>): bool $interessa
+     * @return list<array<string, mixed>>
+     */
+    private function montar(array $lista, ?string $eventoId, \DateTimeImmutable $dataPadrao, callable $interessa, int $cacheDetalhe): array
+    {
         $votacoes = [];
         foreach ($lista as $v) {
             $id = (string) ($v['id'] ?? '');
             if ($id === '') {
                 continue;
             }
-            $det = $this->http->getJson("{$this->base}/votacoes/" . rawurlencode($id), 3600)['dados'] ?? [];
+            $det = $this->http->getJson("{$this->base}/votacoes/" . rawurlencode($id), $cacheDetalhe)['dados'] ?? [];
             $det = is_array($det) ? $det + $v : $v;
 
-            $proposicoes = [];
+            // Matérias em ordem de preferência: o objeto da votação, as afetadas e os objetos possíveis.
+            $materias = [];
+            $uri = N::texto($det['uriProposicaoObjeto'] ?? null);
+            $objeto = $uri && preg_match('#/proposicoes/(\d+)#', $uri, $m) ? (int) $m[1] : null;
             foreach (['proposicoesAfetadas', 'objetosPossiveis'] as $campo) {
                 foreach (N::lista($det[$campo] ?? []) as $p) {
-                    if (isset($p['id'])) {
-                        $proposicoes[] = (int) $p['id'];
+                    if (!is_array($p) || !isset($p['id'])) {
+                        continue;
                     }
+                    $dados = [
+                        'id_externo' => (int) $p['id'],
+                        'tipo' => N::texto($p['siglaTipo'] ?? null),
+                        'numero' => N::inteiro($p['numero'] ?? null),
+                        'ano' => N::inteiro($p['ano'] ?? null),
+                        'ementa' => N::texto($p['ementa'] ?? null),
+                    ];
+                    // A mesma proposição pode vir nos dois campos, cada vez com dados diferentes: junta.
+                    $anterior = $materias[(int) $p['id']] ?? [];
+                    $materias[(int) $p['id']] = array_merge($dados, array_filter($anterior, static fn ($x) => $x !== null));
                 }
             }
-            $uri = N::texto($det['uriProposicaoObjeto'] ?? null);
-            if ($uri && preg_match('#/proposicoes/(\d+)#', $uri, $m)) {
-                $proposicoes[] = (int) $m[1];
+            foreach ($materias as &$m) {
+                $m['tipo'] ??= '?';
             }
-            $proposicoes = array_values(array_unique($proposicoes));
-            if (!$interessa($proposicoes)) {
+            unset($m);
+            if ($objeto !== null && isset($materias[$objeto])) {
+                $materias = [$objeto => $materias[$objeto]] + $materias;
+            }
+            $materias = array_values($materias);
+            $proposicoes = array_column($materias, 'id_externo');
+            if ($objeto !== null && !in_array($objeto, $proposicoes, true)) {
+                $proposicoes[] = $objeto;
+            }
+            if (!$interessa($proposicoes, $materias)) {
                 continue;
             }
 
@@ -187,15 +232,20 @@ final class CamaraFonte implements Fonte
                     }
                 }
             }
+            $evento = $eventoId;
+            if ($evento === null && preg_match('#/eventos/(\d+)#', (string) ($det['uriEvento'] ?? ''), $m)) {
+                $evento = $m[1];
+            }
             $aprovacao = $det['aprovacao'] ?? null;
             $votacoes[] = [
                 'id_externo' => $id,
-                'evento_id' => $eventoId,
-                'data' => N::dataHora(N::texto($det['dataHoraRegistro'] ?? null) ?? N::texto($det['data'] ?? null)) ?? $dataSessao,
+                'evento_id' => $evento,
+                'data' => N::dataHora(N::texto($det['dataHoraRegistro'] ?? null) ?? N::texto($det['data'] ?? null)) ?? $dataPadrao,
                 'descricao' => N::texto($det['descricao'] ?? null),
                 'resultado' => $aprovacao === 1 || $aprovacao === '1' ? 'aprovada' : ($aprovacao === 0 || $aprovacao === '0' ? 'rejeitada' : null),
                 'secreta' => false,
                 'proposicoes' => $proposicoes,
+                'materias' => $materias,
                 // Votação simbólica: sem votos individuais, só o resultado.
                 'votos_sim' => $votos ? $contagem['sim'] : null,
                 'votos_nao' => $votos ? $contagem['nao'] : null,

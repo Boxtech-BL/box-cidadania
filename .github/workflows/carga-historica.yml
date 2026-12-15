@@ -1,0 +1,98 @@
+# Carga histórica das votações do plenário da Câmara e do Senado (padrão: desde 01/12/2021), com os votos nominais.
+# Roda só quando chamado: Actions > Carga histórica > Run workflow.
+#
+# A hospedagem compartilhada só aguenta chamadas curtas, então este workflow chama /tarefas/historico
+# várias vezes seguidas; cada chamada grava alguns dias (≈45 s) e o servidor guarda onde parou (tabela carga_historica).
+# Se o workflow parar no meio (tempo esgotado, erro, cancelado), é só rodar de novo: continua do mesmo dia.
+# Usa a mesma CRON_CHAVE da "Coleta agendada" (secret do GitHub + .env do servidor).
+name: Carga histórica
+
+on:
+  workflow_dispatch:
+    inputs:
+      casa:
+        description: 'Casa'
+        type: choice
+        options: [ambas, camara, senado]
+        default: ambas
+      inicio:
+        description: 'Primeiro dia (AAAA-MM-DD). Só vale na primeira vez ou com "recomeçar".'
+        type: string
+        default: '2021-12-01'
+      reiniciar:
+        description: 'Recomeçar do primeiro dia (regrava sem duplicar)'
+        type: boolean
+        default: false
+
+concurrency:
+  group: carga-historica
+  cancel-in-progress: false
+
+jobs:
+  carregar:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    env:
+      CHAVE: ${{ secrets.CRON_CHAVE }}
+      URL: ${{ vars.CIDADANIA_URL || 'https://www.boxtech.com.br/cidadania' }}
+      CASA_ESCOLHIDA: ${{ inputs.casa }}
+      INICIO: ${{ inputs.inicio }}
+      REINICIAR: ${{ inputs.reiniciar && '1' || '0' }}
+    steps:
+      - name: Conferir a chave
+        run: |
+          if [ -z "$CHAVE" ]; then
+            echo "::error::CRON_CHAVE não chegou ao workflow (Settings > Secrets and variables > Actions > Secrets)."
+            exit 1
+          fi
+
+      - name: Carregar em lotes
+        run: |
+          CASA="$CASA_ESCOLHIDA"; [ "$CASA" = ambas ] && CASA=""
+          fim=$(( $(date +%s) + 335 * 60 ))
+          reiniciar="$REINICIAR"
+          erros=0
+          chamada=0
+          while [ "$(date +%s)" -lt "$fim" ]; do
+            chamada=$((chamada + 1))
+            codigo=$(curl -sS -o resposta.json -w '%{http_code}' --max-time 300 -X POST \
+              -H "X-Cron-Chave: $CHAVE" -A 'BoxCidadania-agendador/1.0' \
+              --data-urlencode "segundos=45" --data-urlencode "casa=$CASA" \
+              --data-urlencode "inicio=$INICIO" --data-urlencode "reiniciar=$reiniciar" \
+              "$URL/tarefas/historico" || echo 000)
+            case "$codigo" in
+              200) ;;
+              403) echo "::error::Chave recusada: a CRON_CHAVE do GitHub é diferente da do .env do servidor."; exit 1 ;;
+              404) echo "::error::Endereço não encontrado: a publicação com a carga histórica ainda não chegou ao servidor, ou falta CRON_CHAVE no .env."; exit 1 ;;
+              *)
+                # 502/504/000: o servidor desistiu de esperar, mas o PHP segue gravando. Espera e chama de novo.
+                erros=$((erros + 1))
+                echo "chamada $chamada: HTTP $codigo (tentativa com problema $erros de 10)"
+                [ "$erros" -ge 10 ] && { echo "::error::10 chamadas seguidas sem resposta. Rode de novo mais tarde: a carga continua de onde parou."; exit 1; }
+                sleep 30; continue ;;
+            esac
+            reiniciar=0
+            if [ "$(jq -r '.ocupado' resposta.json)" = "true" ]; then
+              echo "chamada $chamada: a chamada anterior ainda está gravando; aguardando"
+              sleep 20; continue
+            fi
+            jq -r --arg n "$chamada" '.casas | to_entries[] | "chamada \($n) \(.key): próximo dia \(.value.proximo_dia) de \(.value.fim) | nesta chamada \(.value.nesta_chamada.dias) dias, \(.value.nesta_chamada.votacoes) votações, \(.value.nesta_chamada.votos) votos | total \(.value.totais.votacoes // 0) votações, \(.value.totais.votos // 0) votos\(if .value.erro then " | ERRO " + .value.erro else "" end)"' resposta.json
+            if jq -e '[.casas[] | .erro] | any' resposta.json > /dev/null; then
+              erros=$((erros + 1))
+              [ "$erros" -ge 10 ] && { echo "::error::O mesmo erro se repetiu 10 vezes. Detalhes em storage/logs/erros-AAAA-MM.log no servidor."; exit 1; }
+              sleep 30
+            else
+              erros=0
+            fi
+            if [ "$(jq -r '.concluida' resposta.json)" = "true" ]; then
+              echo "Carga histórica concluída."
+              exit 0
+            fi
+          done
+          echo "::warning::Tempo do workflow esgotado antes do fim. Rode de novo (sem recomeçar): a carga continua de onde parou."
+
+      - name: Situação
+        if: always() && env.CHAVE != ''
+        run: |
+          curl -sS --max-time 60 -H "X-Cron-Chave: $CHAVE" -A 'BoxCidadania-agendador/1.0' "$URL/tarefas/status" -o status.json
+          jq '{carga_historica, espaco, contagens: (.contagens | {proposicoes, votacoes_oficiais, votos_parlamentares, parlamentares})}' status.json || cat status.json

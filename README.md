@@ -13,7 +13,7 @@ PHP 8.1+ e PostgreSQL, sem Composer, sem Node e sem Docker no servidor, no mesmo
 | 1. Banco e cadastro | pronta |
 | 2. Coleta da Câmara | pronta (falta conferir com a API real) |
 | 3. Coleta do Senado | pronta (falta conferir com a API real) |
-| 4. Votação e resultados | a fazer (a página inicial já lista a pauta da semana, sem voto) |
+| 4. Votação e resultados | pronta (avisos por e-mail ficam para depois) |
 | 5. Painel administrativo | a fazer |
 | 6. Painel público | a fazer |
 | 7. Publicação | workflow pronto; falta configurar a hospedagem |
@@ -50,6 +50,15 @@ Os textos de termos, privacidade e consentimento são **rascunhos** e precisam d
 - **Acompanhamento**: cada execução fica em `coleta_execucoes` (casa, tipo, sucesso, resumo com contagens ou o erro), para o painel administrativo da etapa 5. Se a agenda falhar, nada é alterado.
 
 Os campos das respostas foram escritos a partir da documentação oficial e testados com respostas de exemplo em `tests/fixtures/`. Na primeira execução com as APIs reais, rode o workflow "Coleta agendada" (ou `php cron/coletar.php --forcar`) e confira `coleta_execucoes`: o Senado em especial muda nomes de campo entre serviços, e a leitura aceita mais de um caminho, mas pode precisar de ajuste.
+
+### O que a etapa 4 entrega (votação e resultados)
+
+- **Só matérias principais**: PL, PEC, PLP, MPV, PDL e PLV (a medida provisória depois de alterada pela Câmara), em `src/Votacao/Materias.php`. Requerimentos, mensagens e outros itens de procedimento não aparecem na pauta pública, na lista nem na votação. Sessão que só tem esses itens mostra "Nenhum projeto para votar nesta sessão".
+- **Lista** (`/proposicoes`) com busca por texto ou número ("PL 1234/2026") e filtros por casa, tipo e situação da votação no app; **ficha** (`/proposicao?id=`) com ementa, autor, tema, passagens pelo plenário e links oficiais.
+- **Voto** a favor, contra ou abstenção, que pode ser trocado até o horário previsto da sessão. A abertura é conferida na hora do voto (item novo ou mantido em sessão que ainda não começou), sem esperar a próxima coleta. Exige e-mail confirmado e consentimento político. Guarda o estado e o município do momento do voto e nunca o id do usuário.
+- **Votação no plenário** (público): cada votação real com resultado e placar, ou o aviso de votação simbólica ou secreta.
+- **Só para quem entrou na conta**: resultado da consulta no Brasil, no estado e no município do usuário, cada recorte só com `RESULTADO_MINIMO` participantes ou mais (padrão 100); comparação da maioria do app com o resultado do plenário; o voto do usuário contra o resultado; e **Seus parlamentares**, os deputados ou senadores do estado em ordem alfabética com o voto de cada um (ou "não votou") e se coincide com o do usuário. A comparação usa a votação nominal mais recente da proposição. O resultado da consulta só aparece depois do voto do usuário ou do fim da votação, para não influenciar quem ainda vai votar.
+- **Meus votos** (`/meus-votos`): a lista dos votos do usuário; apagar os votos e a conta continua em Minha conta.
 
 ## Estrutura
 

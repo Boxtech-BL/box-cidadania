@@ -1,0 +1,133 @@
+<?php
+
+declare(strict_types=1);
+
+namespace BoxCidadania\Http;
+
+use BoxCidadania\Auth\ErroValidacao;
+use BoxCidadania\Pauta\PautaSemana;
+use BoxCidadania\Votacao\VotacaoService;
+
+/**
+ * Lista e ficha das proposições, voto do cidadão e "Meus votos".
+ * Regra: o resultado da consulta, a comparação com a votação real e os parlamentares do estado
+ * só aparecem para quem entrou na conta.
+ */
+final class VotacaoController
+{
+    public function __construct(
+        private VotacaoService $votacao,
+        private AuthController $paginas,
+        private Sessao $sessao,
+        private string $prefixo,
+        private PautaSemana $pauta,
+    ) {
+    }
+
+    public function registrar(Router $r): void
+    {
+        $r->get('/', fn (Request $q) => $this->inicio());
+        $r->get('/proposicoes', fn (Request $q) => $this->lista($q));
+        $r->get('/proposicao', fn (Request $q) => $this->ficha($q));
+        $r->post('/proposicao/votar', fn (Request $q) => $this->votar($q));
+        $r->get('/meus-votos', fn (Request $q) => $this->meusVotos());
+    }
+
+    private function inicio(): Response
+    {
+        $usuario = $this->paginas->usuarioAtual();
+        return $this->paginas->pagina('paginas/inicio', [
+            'sessoes' => $this->pauta->sessoes(),
+            'meusVotos' => $usuario ? $this->votacao->votosDoUsuario((int) $usuario['id']) : [],
+        ]);
+    }
+
+    private function lista(Request $q): Response
+    {
+        $filtros = [
+            'casa' => $q->input('casa'),
+            'tipo' => $q->input('tipo'),
+            'situacao' => $q->input('situacao'),
+            'q' => mb_substr($q->input('q'), 0, 100),
+        ];
+        $usuario = $this->paginas->usuarioAtual();
+        return $this->paginas->pagina('votacao/lista', [
+            'filtros' => $filtros,
+            'lista' => $this->votacao->lista($filtros, (int) $q->input('pagina')),
+            'meusVotos' => $usuario ? $this->votacao->votosDoUsuario((int) $usuario['id']) : [],
+        ]);
+    }
+
+    private function ficha(Request $q): Response
+    {
+        $ficha = $this->votacao->ficha((int) $q->input('id'));
+        if ($ficha === null) {
+            return new Response('', 404);
+        }
+        $usuario = $this->paginas->usuarioAtual();
+        $votacoes = $this->votacao->votacoesOficiais((int) $ficha['id']);
+        $dados = ['p' => $ficha, 'votacoes' => $votacoes, 'meuVoto' => null, 'consulta' => null];
+
+        if ($usuario !== null) {
+            $meuVoto = $this->votacao->votoDe((int) $usuario['id'], (int) $ficha['id']);
+            $dados['meuVoto'] = $meuVoto;
+            // O resultado da consulta só aparece depois do voto do usuário ou do fim da votação,
+            // para não influenciar quem ainda vai votar.
+            if ($meuVoto !== null || !$ficha['aberta']) {
+                $principal = VotacaoService::votacaoPrincipal($votacoes);
+                $pais = $this->votacao->resultado((int) $ficha['id']);
+                $dados['consulta'] = [
+                    'minimo' => $this->votacao->minimo(),
+                    'recortes' => array_filter([
+                        'Brasil' => $pais,
+                        $usuario['uf'] => $this->votacao->resultado((int) $ficha['id'], $usuario['uf']),
+                        ($this->paginas->municipioUsuario($usuario) ?? '') => $usuario['municipio']
+                            ? $this->votacao->resultado((int) $ficha['id'], $usuario['uf'], (int) $usuario['municipio'])
+                            : null,
+                    ], static fn ($r, $k) => $r !== null && $k !== '', ARRAY_FILTER_USE_BOTH),
+                    'principal' => $principal,
+                    'comparacao' => $principal ? VotacaoService::comparar($pais, $principal['resultado']) : null,
+                    'parlamentares' => $principal && $principal['nominal']
+                        ? $this->votacao->parlamentaresDoEstado((int) $principal['id'], (string) $ficha['casa'], (string) $usuario['uf'])
+                        : [],
+                ];
+            }
+        }
+        return $this->paginas->pagina('votacao/ficha', $dados);
+    }
+
+    private function votar(Request $q): Response
+    {
+        if (!$this->sessao->csrfValido($q->input('_csrf'))) {
+            return new Response('Sessão expirada. Volte, recarregue a página e tente de novo.', 419, ['Content-Type' => 'text/plain; charset=UTF-8']);
+        }
+        $id = (int) $q->input('proposicao_id');
+        $usuario = $this->paginas->usuarioAtual();
+        if ($usuario === null) {
+            $this->sessao->aviso('Entre na sua conta para votar.');
+            return $this->ir('/entrar');
+        }
+        try {
+            $this->votacao->votar($usuario, $id, $q->input('voto'));
+            $this->sessao->aviso('Voto registrado: ' . VotacaoService::VOTOS[$q->input('voto')]
+                . '. Você pode mudar até o início da sessão.');
+        } catch (ErroValidacao $e) {
+            $this->sessao->aviso(implode(' ', $e->erros));
+        }
+        return $this->ir('/proposicao?id=' . $id);
+    }
+
+    private function meusVotos(): Response
+    {
+        $usuario = $this->paginas->usuarioAtual();
+        if ($usuario === null) {
+            return $this->ir('/entrar');
+        }
+        return $this->paginas->pagina('votacao/meus_votos', ['votos' => $this->votacao->historicoDoUsuario((int) $usuario['id'])]);
+    }
+
+    private function ir(string $caminho): Response
+    {
+        return Response::redirecionar(rtrim($this->prefixo, '/') . $caminho);
+    }
+}

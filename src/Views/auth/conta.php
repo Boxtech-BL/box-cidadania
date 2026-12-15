@@ -27,6 +27,7 @@
 
 <section>
   <h2>Meus dados</h2>
+  <p><a href="<?= e($url('/meus-votos')) ?>">Ver meus votos</a></p>
   <form method="post" action="<?= e($url('/conta/apagar-votos')) ?>" class="inline" data-confirmar="Apagar todos os seus votos? Isso não pode ser desfeito.">
     <input type="hidden" name="_csrf" value="<?= e($csrf) ?>">
     <button type="submit" class="botao secundario">Apagar meus votos</button>

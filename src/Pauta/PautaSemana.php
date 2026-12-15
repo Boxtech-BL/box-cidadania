@@ -5,11 +5,13 @@ declare(strict_types=1);
 namespace BoxCidadania\Pauta;
 
 use BoxCidadania\Support\Clock;
+use BoxCidadania\Votacao\Materias;
 use PDO;
 
 /**
  * Pauta do plenário de hoje até 7 dias à frente, por sessão, para a página inicial.
- * Itens retirados ou adiados ficam de fora (o adiado reaparece na sessão para onde foi).
+ * Itens retirados ou adiados ficam de fora (o adiado reaparece na sessão para onde foi), e também os
+ * itens de procedimento: só entram os tipos de Materias::TIPOS (PL, PEC, PLP, MPV, PDL, PLV).
  */
 final class PautaSemana
 {
@@ -45,12 +47,15 @@ final class PautaSemana
         }
 
         $stmt = $this->pdo->prepare("SELECT i.casa, i.evento_id, i.ordem, i.regime, i.situacao_item,
-                p.id, p.tipo, p.numero, p.ano, p.ementa, p.resumo, p.resumo_revisado_em, p.link
+                p.id, p.tipo, p.numero, p.ano, p.ementa, p.resumo, p.resumo_revisado_em, p.link,
+                (i.situacao_item IN ('novo', 'mantido') AND i.data_sessao > ?) AS aberta
             FROM pauta_itens i JOIN proposicoes p ON p.id = i.proposicao_id
             WHERE i.data_sessao >= ? AND i.data_sessao < ? AND i.situacao_item NOT IN ('retirado', 'adiado')
+                AND " . Materias::sql('p.tipo') . "
             ORDER BY i.ordem NULLS LAST, p.id");
-        $stmt->execute([$inicio->format('c'), $fim->format('c')]);
+        $stmt->execute([$this->relogio->agora()->format('c'), $inicio->format('c'), $fim->format('c')]);
         foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $item) {
+            $item['aberta'] = $item['aberta'] === true || $item['aberta'] === 't';
             $chave = $item['casa'] . '|' . $item['evento_id'];
             if (isset($sessoes[$chave])) {
                 $sessoes[$chave]['itens'][] = $item;

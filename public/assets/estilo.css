@@ -22,7 +22,7 @@ h1 { font-size: 1.6rem; line-height: 1.25; }
 .formulario { display: grid; gap: 6px; max-width: 460px; }
 .formulario label { font-weight: 600; margin-top: 8px; }
 .formulario label.marcar { font-weight: 400; display: flex; gap: 8px; align-items: flex-start; }
-input[type=email], input[type=password], select { font: inherit; padding: 10px; border: 1px solid var(--borda); border-radius: 6px; background: var(--fundo); color: var(--texto); width: 100%; }
+input[type=email], input[type=password], input[type=search], select { font: inherit; padding: 10px; border: 1px solid var(--borda); border-radius: 6px; background: var(--fundo); color: var(--texto); width: 100%; }
 input[aria-invalid=true] { border-color: var(--erro); }
 input[type=checkbox] { width: 20px; height: 20px; margin-top: 2px; flex: none; }
 .botao { display: inline-block; font: inherit; font-weight: 600; padding: 10px 16px; border-radius: 6px; border: 0; background: var(--primaria); color: var(--primaria-texto); text-decoration: none; cursor: pointer; margin-top: 12px; }
@@ -50,3 +50,21 @@ section.perigo { border-top: 1px solid var(--borda); padding-top: 8px; }
 .pauta { list-style: none; padding: 0; margin: 0; }
 .pauta li { border-top: 1px solid var(--borda); padding: 10px 0; }
 .pauta li p { margin: 4px 0 0; }
+a.selo { text-decoration: none; }
+.selo.acao { background: var(--primaria); color: var(--primaria-texto); font-weight: 600; }
+.selo.meu-voto { background: var(--painel); border: 1px solid var(--borda); }
+.filtros { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 8px 12px; align-items: end; margin-bottom: 16px; }
+.filtros label { display: grid; gap: 4px; font-weight: 600; font-size: 14px; }
+.filtros .botao { margin-top: 0; }
+.paginacao { display: flex; gap: 16px; justify-content: center; margin-top: 16px; }
+.ementa { font-size: 1.1rem; }
+h1 small { display: block; font-size: 14px; margin-top: 4px; }
+.opcoes-voto { display: flex; gap: 8px; flex-wrap: wrap; }
+.opcoes-voto .botao { flex: 1 1 120px; }
+.botao.escolhido { outline: 3px solid var(--primaria); outline-offset: 2px; }
+.botao.escolhido::before { content: "✓ "; }
+.placar { margin-left: 8px; }
+.tabela { width: 100%; border-collapse: collapse; margin: 8px 0 16px; font-size: 15px; }
+.tabela caption { text-align: left; caption-side: bottom; padding-top: 4px; }
+.tabela th, .tabela td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--borda); }
+.tabela thead th { color: var(--suave); font-weight: 600; }

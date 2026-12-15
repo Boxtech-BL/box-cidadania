@@ -14,6 +14,9 @@ function clienteHistoricoCamara(): ClienteFixture
     $lista = json_decode((string) file_get_contents(RAIZ . '/tests/fixtures/camara/resultados/eventos_70001_votacoes.json'), true);
     $lista['dados'][] = ['id' => '2400002-7', 'data' => '2026-11-24', 'siglaOrgao' => 'PLEN', 'proposicaoObjeto' => 'PEC 2/2026',
         'uriProposicaoObjeto' => 'https://dadosabertos.camara.leg.br/api/v2/proposicoes/2400002', 'aprovacao' => 0];
+    // A consulta vai até o dia seguinte: o que é de 25/11 fica para a consulta de 25/11.
+    $lista['dados'][] = ['id' => '2400888-1', 'data' => '2026-11-25', 'siglaOrgao' => 'PLEN', 'proposicaoObjeto' => 'PL 888/2026',
+        'uriProposicaoObjeto' => 'https://dadosabertos.camara.leg.br/api/v2/proposicoes/2400888', 'aprovacao' => 1];
     $lista['dados'][] = ['id' => '2400777-3', 'data' => '2026-11-24', 'siglaOrgao' => 'PLEN', 'descricao' => 'Detalhe some da API (404).'];
     return new ClienteFixture(['camara/resultados', 'camara/comum', 'camara/historico'], [
         '#/votacoes\?.*dataInicio=2026-11-24#' => $lista,
@@ -50,6 +53,8 @@ Testes::add('carga histórica câmara: dia a dia, só PL/PEC/..., proposição e
         WHERE v.id_externo = '2400002-7'")->fetch();
     igual(['PEC', 2, 2026, 'rejeitada', true], [$pec['tipo'], (int) $pec['numero'], (int) $pec['ano'], $pec['resultado'], $pec['nominal']]);
     afirmar(!in_array('votacoes_9999999-1_votos.json', $http->semArquivo, true), 'não busca votos do requerimento');
+    afirmar(!in_array('votacoes_2400888-1.json', $http->semArquivo, true), 'votação do dia seguinte fica de fora');
+    afirmar((bool) array_filter($http->chamadas, fn ($u) => str_contains($u, 'dataInicio=2026-11-24&dataFim=2026-11-25')), 'consulta até o dia seguinte');
 
     $p = $pdo->query("SELECT * FROM proposicoes WHERE casa = 'camara' AND id_externo = 2400001")->fetch();
     igual('PL', $p['tipo']);

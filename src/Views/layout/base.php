@@ -17,6 +17,7 @@
     <a class="marca" href="<?= e($url('/')) ?>"><?= e($appNome) ?></a>
     <nav aria-label="Principal">
       <a href="<?= e($url('/proposicoes')) ?>">Proposições</a>
+      <a href="<?= e($url('/estatisticas')) ?>">Estatísticas</a>
       <?php if ($usuario): ?>
         <a href="<?= e($url('/meus-votos')) ?>">Meus votos</a>
         <a href="<?= e($url('/conta')) ?>">Minha conta</a>

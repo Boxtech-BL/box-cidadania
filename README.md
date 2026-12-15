@@ -60,6 +60,16 @@ Os campos das respostas foram escritos a partir da documentação oficial e test
 - **Só para quem entrou na conta**: resultado da consulta no Brasil, no estado e no município do usuário, cada recorte só com `RESULTADO_MINIMO` participantes ou mais (padrão 100); comparação da maioria do app com o resultado do plenário; o voto do usuário contra o resultado; e **Seus parlamentares**, os deputados ou senadores do estado em ordem alfabética com o voto de cada um (ou "não votou") e se coincide com o do usuário. A comparação usa a votação nominal mais recente da proposição. O resultado da consulta só aparece depois do voto do usuário ou do fim da votação, para não influenciar quem ainda vai votar.
 - **Meus votos** (`/meus-votos`): a lista dos votos do usuário; apagar os votos e a conta continua em Minha conta.
 
+### Estatísticas (`/estatisticas`)
+
+Página pública só com as votações reais no plenário (nada da consulta do app), sobre PL, PEC, PLP, MPV, PLV e PDL:
+
+- **Filtros**: período, casa, tipo, resultado da votação, partido, deputado ou senador (busca por nome, sem diferenciar acentos) e voto. O voto vale para o parlamentar escolhido ou, sem ele, para a maioria do partido.
+- **O que é cada tipo** de proposição, com quórum e se vai à sanção.
+- **Resumo** por tipo, **votações mais disputadas** (menor diferença entre Sim e Não, em proporção dos dois, com pelo menos 10 votos), **votações com mais votos** (Câmara e Senado separados), **votos por partido** (com a parte das votações em que a maioria do partido votou como o plenário decidiu) e a lista das votações.
+- Lê só das tabelas `estat_votacoes`, `estat_partido_votacao` e `estat_atualizacao` (migration 010), recalculadas no fim de cada coleta por `src/Estatisticas/Recalculo.php` (DELETE + INSERT ... SELECT numa transação). O partido é o da época do voto quando `votos_parlamentares.partido` existe; senão, o atual.
+- Ainda não: tramitação (paradas há mais tempo, aprovadas mais rápido), emendas, sanção, veto e veto derrubado. Precisam de coleta nova.
+
 ## Estrutura
 
 ```

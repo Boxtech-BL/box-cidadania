@@ -29,6 +29,7 @@ final class ColetorParlamentares
         Transacao::executar($this->pdo, function () use ($casa, $lista) {
             foreach ($lista as $p) {
                 self::gravar($this->pdo, $casa, $p, true);
+                self::gravarCadastro($this->pdo, $casa, (int) $p['id'], $p);
             }
             $ids = '{' . implode(',', array_map(fn ($p) => (int) $p['id'], $lista)) . '}';
             $this->pdo->prepare('UPDATE parlamentares SET em_exercicio = FALSE, atualizado_em = now()
@@ -52,5 +53,40 @@ final class ColetorParlamentares
                 uf = COALESCE(EXCLUDED.uf, parlamentares.uf), atualizado_em = now()'
             . ($emExercicio ? ', em_exercicio = TRUE' : '');
         $pdo->prepare($sql)->execute([$p['id'], $casa, $p['nome'], $p['partido'], $uf, 'true']);
+    }
+
+    public const CAMPOS_CADASTRO = ['nome_civil', 'foto_url', 'email', 'telefone', 'gabinete', 'situacao', 'condicao', 'pagina_url'];
+
+    /**
+     * Grava os dados cadastrais que vieram (campo ausente ou nulo mantém o valor anterior) e, se vierem,
+     * os períodos em exercício. Com 'completo' => true marca o cadastro como atualizado.
+     * @param array<string, mixed> $c ver Fonte (Cadastro)
+     */
+    public static function gravarCadastro(PDO $pdo, string $casa, int $id, array $c): void
+    {
+        $sets = [];
+        $valores = [];
+        foreach (self::CAMPOS_CADASTRO as $campo) {
+            if (isset($c[$campo]) && is_string($c[$campo]) && $c[$campo] !== '') {
+                $sets[] = "{$campo} = ?";
+                $valores[] = mb_substr($c[$campo], 0, 500);
+            }
+        }
+        if (!empty($c['completo'])) {
+            $sets[] = 'cadastro_atualizado_em = now()';
+        }
+        if ($sets !== []) {
+            $valores[] = $casa;
+            $valores[] = $id;
+            $pdo->prepare('UPDATE parlamentares SET ' . implode(', ', $sets) . ' WHERE casa = ? AND id = ?')->execute($valores);
+        }
+        if (isset($c['exercicios']) && is_array($c['exercicios'])) {
+            $pdo->prepare('DELETE FROM parlamentares_exercicios WHERE casa = ? AND parlamentar_id = ?')->execute([$casa, $id]);
+            $ins = $pdo->prepare('INSERT INTO parlamentares_exercicios (casa, parlamentar_id, inicio, fim) VALUES (?, ?, ?, ?)
+                ON CONFLICT (casa, parlamentar_id, inicio) DO UPDATE SET fim = EXCLUDED.fim');
+            foreach ($c['exercicios'] as $e) {
+                $ins->execute([$casa, $id, $e['inicio'], $e['fim'] ?? null]);
+            }
+        }
     }
 }

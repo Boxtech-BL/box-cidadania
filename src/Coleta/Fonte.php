@@ -17,7 +17,11 @@ namespace BoxCidadania\Coleta;
  *           'votos_sim' => ?int, 'votos_nao' => ?int, 'abstencoes' => ?int,
  *           'votos' => list<['parlamentar_id' => int, 'nome' => string, 'partido' => ?string, 'uf' => ?string, 'voto' => string]>,
  *           'orientacoes' => list<['bancada' => string, 'orientacao' => string]>]
- * Parlamentar: ['id' => int, 'nome' => string, 'partido' => ?string, 'uf' => ?string]
+ * Parlamentar: ['id' => int, 'nome' => string, 'partido' => ?string, 'uf' => ?string] e, quando a fonte tiver,
+ *              o Cadastro abaixo (o Senado manda tudo na lista; a Câmara só foto e e-mail, o resto vem de cadastro()).
+ * Cadastro: ['nome_civil','foto_url','email','telefone','gabinete','situacao','condicao','pagina_url' => ?string,
+ *            'exercicios' => ?list<['inicio' => 'AAAA-MM-DD', 'fim' => ?'AAAA-MM-DD']>, 'completo' => bool]
+ *            (completo = true dispensa a consulta individual de cadastro())
  */
 interface Fonte
 {
@@ -40,4 +44,10 @@ interface Fonte
 
     /** @return list<array<string, mixed>> parlamentares em exercício */
     public function parlamentares(): array;
+
+    /**
+     * Cadastro completo de um parlamentar (uma consulta por parlamentar), ou null se a lista já traz tudo.
+     * @return array<string, mixed>|null
+     */
+    public function cadastro(int $id): ?array;
 }

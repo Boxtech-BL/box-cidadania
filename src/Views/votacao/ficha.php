@@ -137,7 +137,7 @@ $quando = static fn ($d) => (new DateTimeImmutable((string) $d))->setTimezone(ne
           <tbody>
             <?php foreach ($consulta['parlamentares'] as $parl): $igual = VotacaoService::coincide($meuVoto, $parl['voto']); ?>
               <tr>
-                <td><?= e($parl['nome']) ?><?= $parl['partido'] ? ' <span class="nota">(' . e($parl['partido']) . ')</span>' : '' ?></td>
+                <td><a href="<?= e($url('/parlamentar?casa=' . $p['casa'] . '&id=' . (int) $parl['id'])) ?>"><?= e($parl['nome']) ?></a><?= $parl['partido'] ? ' <span class="nota">(' . e($parl['partido']) . ')</span>' : '' ?></td>
                 <td><?= $parl['voto'] === null ? '<span class="nota">não votou</span>' : e($votosParl[$parl['voto']] ?? ucfirst((string) $parl['voto'])) ?></td>
                 <?php if ($meuVoto): ?><td><?= $igual === null ? '' : ($igual ? 'sim' : 'não') ?></td><?php endif; ?>
               </tr>

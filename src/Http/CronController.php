@@ -15,7 +15,7 @@ use PDO;
  * Quem chama é o workflow .github/workflows/coleta-agendada.yml, com a chave CRON_CHAVE do .env
  * no cabeçalho X-Cron-Chave (ou em ?chave=, para agendadores que só aceitam um endereço).
  *
- *   /tarefas/coletar              o que estiver agendado para esta hora; ?forcar=1 roda tudo; &casa=camara|senado; &so=pauta|resultados|parlamentares
+ *   /tarefas/coletar              o que estiver agendado para esta hora; ?forcar=1 roda tudo; &casa=camara|senado; &so=parlamentares|cadastro|pauta|resultados|presenca
  *   /tarefas/limpeza              limpeza diária
  *   /tarefas/status               últimas execuções da coleta e contagens (JSON, sem dados pessoais)
  *

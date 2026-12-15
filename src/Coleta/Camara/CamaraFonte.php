@@ -217,9 +217,79 @@ final class CamaraFonte implements Fonte
                 'nome' => N::texto($d['nome'] ?? null) ?? '?',
                 'partido' => N::texto($d['siglaPartido'] ?? null),
                 'uf' => N::texto($d['siglaUf'] ?? null),
+                'foto_url' => N::texto($d['urlFoto'] ?? null),
+                'email' => N::texto($d['email'] ?? null),
+                'completo' => false, // nome civil, gabinete, telefone e períodos vêm de cadastro()
             ];
         }
         return $lista;
+    }
+
+    /** GET /deputados/{id} e /deputados/{id}/historico. CPF, nascimento e redes sociais não são lidos. */
+    public function cadastro(int $id): ?array
+    {
+        $d = $this->http->getJson("{$this->base}/deputados/{$id}", 12 * 3600)['dados'] ?? null;
+        if (!is_array($d)) {
+            return null;
+        }
+        $s = is_array($d['ultimoStatus'] ?? null) ? $d['ultimoStatus'] : [];
+        $g = is_array($s['gabinete'] ?? null) ? $s['gabinete'] : [];
+        $gabinete = null;
+        if ($sala = N::texto($g['sala'] ?? null)) {
+            $gabinete = 'Gabinete ' . $sala
+                . (($predio = N::texto($g['predio'] ?? null)) ? ', Anexo ' . $predio : '')
+                . (($andar = N::texto($g['andar'] ?? null)) ? ', ' . $andar . 'º andar' : '');
+        }
+        $historico = N::lista($this->http->getJson("{$this->base}/deputados/{$id}/historico", 12 * 3600)['dados'] ?? []);
+        return [
+            'nome' => N::texto($s['nome'] ?? null),
+            'partido' => N::texto($s['siglaPartido'] ?? null),
+            'uf' => N::texto($s['siglaUf'] ?? null),
+            'nome_civil' => N::nomeProprio(N::texto($d['nomeCivil'] ?? null)),
+            'foto_url' => N::texto($s['urlFoto'] ?? null),
+            'email' => N::texto($g['email'] ?? null) ?? N::texto($s['email'] ?? null),
+            'telefone' => N::telefone(N::texto($g['telefone'] ?? null)),
+            'gabinete' => $gabinete,
+            'situacao' => N::texto($s['situacao'] ?? null),
+            'condicao' => N::texto($s['condicaoEleitoral'] ?? null),
+            'pagina_url' => 'https://www.camara.leg.br/deputados/' . $id,
+            'exercicios' => self::exercicios($historico),
+            'completo' => true,
+        ];
+    }
+
+    /**
+     * Períodos em exercício a partir do histórico (que vem fora de ordem). Cada mudança de situação para
+     * "Exercício" abre um período; qualquer outra situação (licença, fim de mandato, suplência) o fecha.
+     * Entradas sem situação (nome/partido no início da legislatura) e trocas de partido não mudam nada.
+     * @param list<mixed> $historico
+     * @return list<array{inicio: string, fim: ?string}>
+     */
+    public static function exercicios(array $historico): array
+    {
+        $eventos = [];
+        foreach ($historico as $h) {
+            $situacao = is_array($h) ? N::texto($h['situacao'] ?? null) : null;
+            $data = is_array($h) ? N::dataHora(N::texto($h['dataHora'] ?? null)) : null;
+            if ($situacao !== null && $data !== null) {
+                $eventos[] = [$data, mb_strtolower($situacao) === 'exercício' || mb_strtolower($situacao) === 'exercicio'];
+            }
+        }
+        usort($eventos, static fn ($a, $b) => $a[0] <=> $b[0]);
+        $periodos = [];
+        $aberto = null;
+        foreach ($eventos as [$data, $emExercicio]) {
+            if ($emExercicio && $aberto === null) {
+                $aberto = $data->format('Y-m-d');
+            } elseif (!$emExercicio && $aberto !== null) {
+                $periodos[] = ['inicio' => $aberto, 'fim' => $data->format('Y-m-d')];
+                $aberto = null;
+            }
+        }
+        if ($aberto !== null) {
+            $periodos[] = ['inicio' => $aberto, 'fim' => null];
+        }
+        return $periodos;
     }
 
     /**

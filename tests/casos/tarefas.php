@@ -36,10 +36,13 @@ Testes::add('tarefas: coletar pelo endereço grava a execução e o status mostr
     $app = appTarefas($pdo, CHAVE_TESTE);
     $cab = ['x-cron-chave' => CHAVE_TESTE];
 
-    // 15h30 de terça sem sessão marcada: só os parlamentares (tabela vazia) rodam.
+    // 15h30 de terça sem sessão marcada: só os parlamentares (tabela vazia) rodam, e com eles a presença.
+    // O Senado manda o cadastro completo na lista, então não sobra cadastro individual a buscar.
     $r = $app->atender(new Request('POST', '/tarefas/coletar', [], [], '1.1.1.1', $cab));
     igual(200, $r->status, $r->corpo);
     afirmar(str_contains($r->corpo, 'senado parlamentares:'), $r->corpo);
+    afirmar(str_contains($r->corpo, 'senado presenca:'), $r->corpo);
+    afirmar(!str_contains($r->corpo, 'senado cadastro'), $r->corpo);
     afirmar(!str_contains($r->corpo, 'senado pauta'), 'pauta fora do horário');
 
     $r = $app->atender(new Request('POST', '/tarefas/coletar', ['forcar' => '1', 'so' => 'pauta', 'chave' => CHAVE_TESTE]));
@@ -50,7 +53,7 @@ Testes::add('tarefas: coletar pelo endereço grava a execução e o status mostr
     igual(200, $status->status);
     $dados = json_decode($status->corpo, true);
     afirmar(($dados['contagens']['parlamentares']['senado'] ?? 0) > 0, $status->corpo);
-    igual(['pauta', 'parlamentares'], array_column($dados['execucoes'], 'tipo'));
+    igual(['pauta', 'presenca', 'parlamentares'], array_column($dados['execucoes'], 'tipo'));
     igual(true, $dados['execucoes'][0]['sucesso']);
     afirmar(is_array($dados['execucoes'][0]['resumo']));
 });

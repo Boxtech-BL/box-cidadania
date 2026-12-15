@@ -22,6 +22,10 @@ final class VotacaoService
 
     public const VOTOS_PARLAMENTAR = [
         'sim' => 'Sim', 'nao' => 'Não', 'abstencao' => 'Abstenção', 'obstrucao' => 'Obstrução', 'art17' => 'Art. 17 (presidente)',
+        // Códigos do Senado para quem não votou
+        'presidente (art. 51 risf)' => 'Presidente (art. 51)', 'p-nrv' => 'Presente, sem voto',
+        'ap' => 'Ausente: atividade parlamentar', 'mis' => 'Ausente: missão oficial', 'ls' => 'Ausente: licença saúde',
+        'lp' => 'Ausente: licença particular', 'lg' => 'Ausente: licença gestante', 'ncom' => 'Não compareceu',
     ];
 
     public const POR_PAGINA = 20;
@@ -251,11 +255,11 @@ final class VotacaoService
 
     /**
      * Deputados ou senadores do estado, em ordem alfabética, com o voto na votação (null = não votou).
-     * @return list<array{nome: string, partido: ?string, voto: ?string}>
+     * @return list<array{id: int, nome: string, partido: ?string, voto: ?string}>
      */
     public function parlamentaresDoEstado(int $votacaoId, string $casa, string $uf): array
     {
-        $stmt = $this->pdo->prepare('SELECT p.nome, p.partido, vp.voto FROM parlamentares p
+        $stmt = $this->pdo->prepare('SELECT p.id, p.nome, p.partido, vp.voto FROM parlamentares p
             LEFT JOIN votos_parlamentares vp ON vp.votacao_id = ? AND vp.casa = p.casa AND vp.parlamentar_id = p.id
             WHERE p.casa = ? AND p.uf = ? AND (p.em_exercicio OR vp.voto IS NOT NULL)');
         $stmt->execute([$votacaoId, $casa, $uf]);
@@ -310,7 +314,7 @@ final class VotacaoService
         return array_filter($params, static fn ($k) => str_contains($sql, ':' . $k), ARRAY_FILTER_USE_KEY);
     }
 
-    private static function chaveOrdem(string $nome): string
+    public static function chaveOrdem(string $nome): string
     {
         return strtr(mb_strtolower($nome), [
             'á' => 'a', 'à' => 'a', 'â' => 'a', 'ã' => 'a', 'ä' => 'a', 'é' => 'e', 'ê' => 'e', 'è' => 'e', 'ë' => 'e',

@@ -88,4 +88,34 @@ final class Normaliza
         ];
         return $mapa[$chave] ?? $chave;
     }
+
+    /** Telefone de Brasília no formato (61) 3303-6333; outros formatos ficam como vieram. */
+    public static function telefone(?string $t): ?string
+    {
+        if ($t === null) {
+            return null;
+        }
+        $digitos = preg_replace('/\D/', '', $t) ?? '';
+        if (strlen($digitos) === 10 && str_starts_with($digitos, '61')) {
+            $digitos = substr($digitos, 2);
+        }
+        if (strlen($digitos) === 8) {
+            return '(61) ' . substr($digitos, 0, 4) . '-' . substr($digitos, 4);
+        }
+        return $t;
+    }
+
+    /** "JOSÉ DA SILVA" => "José da Silva" (o nome civil da Câmara vem em maiúsculas). */
+    public static function nomeProprio(?string $nome): ?string
+    {
+        if ($nome === null || mb_strtoupper($nome) !== $nome) {
+            return $nome;
+        }
+        $minusculas = ['da', 'de', 'do', 'das', 'dos', 'e'];
+        $partes = array_map(static function (string $p) use ($minusculas): string {
+            $p = mb_strtolower($p);
+            return in_array($p, $minusculas, true) ? $p : mb_convert_case($p, MB_CASE_TITLE);
+        }, explode(' ', $nome));
+        return implode(' ', $partes);
+    }
 }

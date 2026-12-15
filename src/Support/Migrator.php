@@ -60,17 +60,19 @@ final class Migrator
 
     /**
      * Como no SGI: depois de uma publicação, o primeiro acesso aplica as migrations novas.
-     * Um arquivo em storage/cache evita consultar o banco a cada requisição.
+     * Um arquivo em storage/cache evita consultar o banco a cada requisição. A marca é a lista inteira
+     * de arquivos (e não só o último), porque PRs paralelos podem trazer uma migration de número menor
+     * depois de uma maior já aplicada.
      */
     public function migrarSeNecessario(string $arquivoMarca): void
     {
-        $arquivos = glob(rtrim($this->pasta, '/') . '/*.sql') ?: [];
+        $arquivos = array_map('basename', glob(rtrim($this->pasta, '/') . '/*.sql') ?: []);
         sort($arquivos, SORT_STRING);
-        $ultima = $arquivos ? basename(end($arquivos)) : '';
-        if (is_file($arquivoMarca) && trim((string) file_get_contents($arquivoMarca)) === $ultima) {
+        $marca = sha1(implode("\n", $arquivos));
+        if (is_file($arquivoMarca) && trim((string) file_get_contents($arquivoMarca)) === $marca) {
             return;
         }
         $this->migrar();
-        @file_put_contents($arquivoMarca, $ultima);
+        @file_put_contents($arquivoMarca, $marca);
     }
 }

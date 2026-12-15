@@ -14,6 +14,7 @@ PHP 8.1+ e PostgreSQL, sem Composer, sem Node e sem Docker no servidor, no mesmo
 | 2. Coleta da Câmara | pronta (falta conferir com a API real) |
 | 3. Coleta do Senado | pronta (falta conferir com a API real) |
 | 4. Votação e resultados | pronta (avisos por e-mail ficam para depois) |
+| Acompanhar parlamentar por e-mail | pronta (falta conferir o SMTP em produção) |
 | 5. Painel administrativo | a fazer |
 | 6. Painel público | a fazer |
 | 7. Publicação | workflow pronto; falta configurar a hospedagem |
@@ -69,6 +70,17 @@ Para a comparação com a votação real valer também para matérias já votada
 - **Só para quem entrou na conta**: resultado da consulta no Brasil, no estado e no município do usuário, cada recorte só com `RESULTADO_MINIMO` participantes ou mais (padrão 100); comparação da maioria do app com o resultado do plenário; o voto do usuário contra o resultado; e **Seus parlamentares**, os deputados ou senadores do estado em ordem alfabética com o voto de cada um (ou "não votou") e se coincide com o do usuário. A comparação usa a votação nominal mais recente da proposição. O resultado da consulta só aparece depois do voto do usuário ou do fim da votação, para não influenciar quem ainda vai votar.
 - **Meus votos** (`/meus-votos`): a lista dos votos do usuário; apagar os votos e a conta continua em Minha conta.
 
+### Acompanhar meu Deputado ou Senador (`/acompanhar`)
+
+Na área logada, o usuário escolhe até 10 deputados federais ou senadores (do estado dele ou por nome, no país todo) e recebe por e-mail um relatório da atuação de cada um:
+
+- **Frequência**: diária (de manhã, com o dia anterior, e só nos dias em que houve votação), semanal (segunda-feira, com a semana de segunda a domingo) ou mensal (dia 1º, com o mês anterior). Padrão: semanal.
+- **Conteúdo** (texto puro): para cada parlamentar, presença no período (mesma regra de `src/Coleta/Presenca.php`), cada votação nominal do plenário com o voto ou a ausência, o resultado, as proposições votadas com link para a ficha, as vezes em que votou diferente da maioria do próprio partido e a presença na legislatura.
+- **Pausar e descadastrar**: na página `/acompanhar` e pelo link do e-mail, que funciona sem login (`/acompanhar/descadastrar?u=&t=`, código HMAC com `PSEUDONYM_KEY`). O e-mail leva `List-Unsubscribe` e `List-Unsubscribe-Post` (RFC 8058), então o Gmail e o Outlook mostram o botão "cancelar inscrição" de um clique. O link abre uma página com os botões "Descadastrar" e "Só pausar", porque antivírus de e-mail abrem links sozinhos e um GET não pode descadastrar ninguém.
+- **Prévia e teste**: `/acompanhar/previa` mostra o relatório do último período e envia para o próprio e-mail (até 3 por dia), útil para conferir o SMTP.
+- **Envio**: workflow "Relatórios por e-mail" de hora em hora das 9h às 20h, chamando `/tarefas/relatorios` (mesma `CRON_CHAVE`) em lotes de ~40 s. Só envia para e-mail confirmado. Respeita `RELATORIOS_MAX_POR_HORA` (padrão 200); o que sobra vai na hora seguinte. Falha de SMTP é tentada de novo na hora seguinte e, depois de 3 falhas, o período é pulado. Cada envio fica em `acompanhamento_envios` (apagado após 180 dias).
+- Tabelas: `acompanhamento_assinaturas`, `acompanhamentos` e `acompanhamento_envios` (migration 011), todas apagadas junto com a conta.
+
 ### Estatísticas (`/estatisticas`)
 
 Página pública só com as votações reais no plenário (nada da consulta do app), sobre PL, PEC, PLP, MPV, PLV e PDL:
@@ -77,7 +89,9 @@ Página pública só com as votações reais no plenário (nada da consulta do a
 - **O que é cada tipo** de proposição, com quórum e se vai à sanção.
 - **Resumo** por tipo, **votações mais disputadas** (menor diferença entre Sim e Não, em proporção dos dois, com pelo menos 10 votos), **votações com mais votos** (Câmara e Senado separados), **votos por partido** (com a parte das votações em que a maioria do partido votou como o plenário decidiu) e a lista das votações.
 - Lê só das tabelas `estat_votacoes`, `estat_partido_votacao` e `estat_atualizacao` (migration 010), recalculadas no fim de cada coleta por `src/Estatisticas/Recalculo.php` (DELETE + INSERT ... SELECT numa transação). O partido é o da época do voto quando `votos_parlamentares.partido` existe; senão, o atual.
-- Ainda não: tramitação (paradas há mais tempo, aprovadas mais rápido), emendas, sanção, veto e veto derrubado. Precisam de coleta nova.
+- **Tramitação** (tarefa `tramitacao` da coleta, `src/Tramitacao/`, migration 011): apresentação, último andamento, situação, desfecho e número de emendas de cada proposição acompanhada, em lotes de até `TRAMITACAO_SEGUNDOS` (padrão 120) por rodada, das nunca consultadas para as mais antigas. Quem tramita é revisto todo dia; quem terminou, a cada 30 dias. Câmara: `GET /proposicoes/{id}` e `/relacionadas` (emendas EMC, EMP, EMR, EMA...). Senado: `GET /processo?codigoMateria=`, `/processo/{id}` (último andamento, só enquanto tramita) e `/processo/emenda?codigoMateria=`.
+- **Vetos**: todos os vetos lidos pelo Congresso nos últimos 6 anos (`GET /processo?sigla=VET&ano=` do Senado), uma vez por dia, com a decisão (mantido, derrubado, derrubado em parte) e o projeto vetado lido da ementa.
+- Rankings de tramitação: paradas há mais tempo (só em tramitação na própria Casa), aprovadas mais rápido (apresentação na Casa até a primeira aprovação do texto no plenário), mais emendas, desfechos (sancionada, vetada, promulgada...) e vetos. O tempo de elaboração antes da apresentação não existe nas fontes oficiais.
 
 ## Estrutura
 

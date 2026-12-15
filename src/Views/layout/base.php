@@ -21,6 +21,7 @@
       <a href="<?= e($url('/parlamentares')) ?>"><?= $usuario ? 'Seus parlamentares' : 'Parlamentares' ?></a>
       <?php if ($usuario): ?>
         <a href="<?= e($url('/meus-votos')) ?>">Meus votos</a>
+        <a href="<?= e($url('/acompanhar')) ?>">Acompanhar</a>
         <a href="<?= e($url('/conta')) ?>">Minha conta</a>
         <form method="post" action="<?= e($url('/sair')) ?>" class="inline">
           <input type="hidden" name="_csrf" value="<?= e($csrf) ?>">

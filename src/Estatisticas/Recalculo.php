@@ -19,7 +19,7 @@ final class Recalculo
     {
     }
 
-    /** @return array{votacoes: int, partidos: int, duracao_ms: int} */
+    /** @return array{votacoes: int, partidos: int, proposicoes: int, duracao_ms: int} */
     public function recalcular(): array
     {
         $inicio = hrtime(true);
@@ -29,10 +29,11 @@ final class Recalculo
             : "COALESCE(pa.partido, 'Sem partido')";
         $tipos = Materias::sql('p.tipo');
 
-        $contagem = ['votacoes' => 0, 'partidos' => 0];
+        $contagem = ['votacoes' => 0, 'partidos' => 0, 'proposicoes' => 0];
         Transacao::executar($this->pdo, function () use ($partido, $tipos, &$contagem) {
             // Uma coleta por vez já é garantida pela trava; o DELETE + INSERT fica numa transação
             // para a página nunca ver as tabelas vazias.
+            $this->pdo->exec('DELETE FROM estat_proposicoes');
             $this->pdo->exec('DELETE FROM estat_partido_votacao');
             $this->pdo->exec('DELETE FROM estat_votacoes');
 
@@ -84,6 +85,8 @@ final class Recalculo
                     LEFT JOIN parlamentares pa ON pa.casa = vp.casa AND pa.id = vp.parlamentar_id
                     GROUP BY 1, 2
                 ) t");
+
+            $contagem['proposicoes'] = $this->proposicoes();
         });
 
         $duracao = (int) ((hrtime(true) - $inicio) / 1_000_000);
@@ -99,5 +102,42 @@ final class Recalculo
             WHERE table_schema = current_schema() AND table_name = ? AND column_name = ?');
         $stmt->execute([$tabela, $coluna]);
         return (bool) $stmt->fetchColumn();
+    }
+
+    /**
+     * Uma linha por proposição principal com os números de tramitação. A data de aprovação no plenário vem da fonte
+     * quando ela informa (Senado); senão, da primeira votação aprovada do texto (projeto, substitutivo, PEC, redação
+     * final...), deixando de fora requerimentos, destaques e urgências, que também aparecem como "aprovada".
+     */
+    private function proposicoes(): int
+    {
+        $tipos = Materias::sql('upper(p.tipo)');
+        return (int) $this->pdo->exec("INSERT INTO estat_proposicoes
+                (proposicao_id, casa, tipo, numero, ano, ementa, data_apresentacao, ultima_movimentacao_em, dias_parada,
+                 situacao_tramitacao, em_tramitacao, primeira_aprovacao, dias_ate_aprovacao, qtd_emendas, desfecho, norma_gerada,
+                 veto_total, veto_deliberacao, veto_data)
+            SELECT p.id, p.casa, upper(p.tipo), p.numero, p.ano, p.ementa, p.data_apresentacao, p.ultima_movimentacao_em,
+                   CASE WHEN p.em_tramitacao AND NOT p.fora_da_casa AND p.ultima_movimentacao_em IS NOT NULL
+                        THEN greatest(0, current_date - (p.ultima_movimentacao_em AT TIME ZONE 'America/Sao_Paulo')::date) END,
+                   p.situacao_tramitacao, p.em_tramitacao,
+                   ap.dia,
+                   CASE WHEN ap.dia >= p.data_apresentacao THEN ap.dia - p.data_apresentacao END,
+                   p.qtd_emendas,
+                   COALESCE(p.desfecho, CASE WHEN ve.total THEN 'vetada_total' WHEN ve.id IS NOT NULL THEN 'sancionada_veto_parcial' END),
+                   p.norma_gerada, ve.total, ve.deliberacao, COALESCE(ve.data_deliberacao, ve.data_apresentacao)
+            FROM proposicoes p
+            CROSS JOIN LATERAL (
+                SELECT COALESCE(p.aprovacao_plenario_em, (
+                    SELECT min(ev.dia) FROM estat_votacoes ev
+                    WHERE ev.proposicao_id = p.id AND ev.resultado = 'aprovada'
+                      AND ev.descricao ~* '(projeto|proposta|substitutivo|medida provis|reda..o final|parecer|emenda aglutinativa|texto)'
+                      AND ev.descricao !~* '(requerimento|destaque|urg.ncia|adiamento|retirada|encerramento|prefer.ncia)'
+                )) AS dia
+            ) ap
+            LEFT JOIN LATERAL (
+                SELECT v.* FROM vetos v WHERE v.alvo_tipo = upper(p.tipo) AND v.alvo_numero = p.numero AND v.alvo_ano = p.ano
+                ORDER BY v.data_apresentacao DESC NULLS LAST LIMIT 1
+            ) ve ON true
+            WHERE {$tipos}");
     }
 }

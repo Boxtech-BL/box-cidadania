@@ -59,6 +59,12 @@ final class EstatisticasController
             'partidos' => $this->consulta->porPartido($f),
             'lista' => $this->consulta->lista($f, (int) $q->input('pagina')),
             'listaPartidos' => $this->consulta->partidos(),
+            'paradas' => $this->consulta->maisParadas($f),
+            'rapidas' => $this->consulta->maisRapidas($f),
+            'emendas' => $this->consulta->emendas($f),
+            'desfechos' => $this->consulta->desfechos($f),
+            'vetos' => $this->consulta->vetos($f),
+            'cobertura' => $this->consulta->coberturaTramitacao(),
             'atualizacao' => $this->consulta->atualizacao(),
             'periodo' => $this->consulta->periodo(),
         ]);

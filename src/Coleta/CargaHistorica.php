@@ -26,6 +26,8 @@ final class CargaHistorica
 {
     public const INICIO_PADRAO = '2021-12-01';
     public const SEM_EMENTA = '(ementa não informada)';
+    /** Um dia que a API recusa (4xx) esse número de vezes seguidas é pulado e anotado em totais.dias_pulados. */
+    public const TENTATIVAS_POR_DIA = 3;
 
     /** @param array<string, FonteHistorica> $fontes casa => fonte */
     public function __construct(
@@ -92,10 +94,21 @@ final class CargaHistorica
                 $nestaChamada['detalhes'] += $this->completarDetalhes($casa, $fonte, $limite, $totais);
             }
         } catch (\Throwable $e) {
-            // O dia que falhou fica para a próxima chamada.
+            // O dia que falhou fica para a próxima chamada. Se a API recusar o mesmo dia (4xx) várias vezes
+            // seguidas, ele é pulado para não travar a carga; falhas de rede e 5xx nunca pulam.
             $codigo = Log::erro("carga histórica {$casa} {$dia->format('Y-m-d')}", $e);
             $erro = "{$dia->format('Y-m-d')}: " . mb_substr($e->getMessage(), 0, 500) . " ({$codigo})";
-            $this->pdo->prepare('UPDATE carga_historica SET ultimo_erro = ?, atualizada_em = now() WHERE casa = ?')->execute([$erro, $casa]);
+            $recusado = $e instanceof ErroApi && preg_match('/^HTTP 4\d\d /', $e->getMessage());
+            $tentativas = ($totais['falhas_no_dia']['dia'] ?? null) === $dia->format('Y-m-d') ? ($totais['falhas_no_dia']['n'] ?? 0) + 1 : 1;
+            $totais['falhas_no_dia'] = ['dia' => $dia->format('Y-m-d'), 'n' => $tentativas];
+            if ($recusado && $tentativas >= self::TENTATIVAS_POR_DIA) {
+                $totais['dias_pulados'][] = $dia->format('Y-m-d');
+                unset($totais['falhas_no_dia']);
+                $dia = $dia->modify('+1 day');
+                $erro .= ' (dia pulado)';
+            }
+            $this->pdo->prepare('UPDATE carga_historica SET proximo_dia = ?, totais = ?, ultimo_erro = ?, atualizada_em = now() WHERE casa = ?')
+                ->execute([$dia->format('Y-m-d'), json_encode($totais), $erro, $casa]);
         }
 
         $concluida = $dia > $fim && $this->semDetalhesPendentes($casa);
@@ -157,7 +170,7 @@ final class CargaHistorica
                 $proposicaoId = $this->garantirProposicao($casa, $materia, $resumo);
                 ColetorResultados::gravarVotacao($this->pdo, $casa, $v['evento_id'] ?? null, $v, $proposicaoId, $agora, $resumo, true);
             }
-            unset($resumo['itens_votados']);
+            unset($resumo['itens_votados'], $totais['falhas_no_dia']);
             $totais['dias'] = ($totais['dias'] ?? 0) + 1;
             foreach ($resumo as $k => $n) {
                 $totais[$k] = ($totais[$k] ?? 0) + $n;

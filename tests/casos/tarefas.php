@@ -55,7 +55,8 @@ Testes::add('tarefas: coletar pelo endereço grava a execução e o status mostr
     igual(200, $status->status);
     $dados = json_decode($status->corpo, true);
     afirmar(($dados['contagens']['parlamentares']['senado'] ?? 0) > 0, $status->corpo);
-    igual(['pauta', 'presenca', 'parlamentares'], array_column($dados['execucoes'], 'tipo'));
+    // A tramitação roda na primeira chamada porque os vetos do Senado ainda não foram lidos (fixture vazia).
+    igual(['pauta', 'tramitacao', 'presenca', 'parlamentares'], array_column($dados['execucoes'], 'tipo'));
     igual(true, $dados['execucoes'][0]['sucesso']);
     afirmar(is_array($dados['execucoes'][0]['resumo']));
 });

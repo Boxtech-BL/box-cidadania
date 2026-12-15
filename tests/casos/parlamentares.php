@@ -307,7 +307,7 @@ Testes::add('página do parlamentar: tudo o que o app tem (períodos, partidos, 
     igual(200, $pagina->status);
     foreach (['José da Silva', 'dep.ze@camara.leg.br', 'Períodos em exercício', '12/04/2024 a hoje', 'PA: de 10/05/2023 a 10/05/2023',
         'Votou com a maioria do partido', '50% (1 de 2)', 'Seguiu a orientação do Governo', 'Todos os votos', 'PL 1/2024', 'PL 2/2024',
-        'Entre na sua conta para comparar', 'parlamentar=camara:70'] as $trecho) {
+        'Entre na sua conta para comparar', 'parlamentar=camara:70', 'Entre para acompanhar por e-mail'] as $trecho) {
         afirmar(str_contains($pagina->corpo, $trecho), "falta {$trecho}");
     }
     $filtrada = $app->atender(new Request('GET', '/parlamentar', ['casa' => 'camara', 'id' => '70', 'ano' => '2023']))->corpo;

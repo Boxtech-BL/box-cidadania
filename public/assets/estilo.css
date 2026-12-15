@@ -96,3 +96,6 @@ h2 small { font-weight: 400; font-size: 14px; }
 .faltas summary { cursor: pointer; font-weight: 600; }
 .indice { margin: 8px 0 16px; font-size: 15px; }
 .rolagem { overflow-x: auto; }
+.previa-email { white-space: pre-wrap; background: var(--painel); border: 1px solid var(--borda); border-radius: 6px; padding: 12px; font-size: 14px; overflow-x: auto; }
+.acompanhar { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin: 0 0 12px; }
+.acompanhar .botao { margin-top: 0; }

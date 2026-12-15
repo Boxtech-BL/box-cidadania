@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace BoxCidadania\Http;
 
+use BoxCidadania\Coleta\CargaHistorica;
 use BoxCidadania\Coleta\ExecucaoColeta;
 use BoxCidadania\Coleta\Fonte;
+use BoxCidadania\Coleta\FonteHistorica;
 use BoxCidadania\Support\Clock;
 use BoxCidadania\Support\LimpezaDiaria;
 use PDO;
@@ -16,6 +18,8 @@ use PDO;
  * no cabeçalho X-Cron-Chave (ou em ?chave=, para agendadores que só aceitam um endereço).
  *
  *   /tarefas/coletar              o que estiver agendado para esta hora; ?forcar=1 roda tudo; &casa=camara|senado; &so=parlamentares|cadastro|pauta|resultados|presenca
+ *   /tarefas/historico            um lote da carga histórica das votações (JSON); ?segundos=45 (10 a 240); &casa=camara|senado;
+ *                                 &inicio=AAAA-MM-DD só na primeira chamada ou com &reiniciar=1 (padrão 2021-12-01)
  *   /tarefas/limpeza              limpeza diária
  *   /tarefas/status               últimas execuções da coleta e contagens (JSON, sem dados pessoais)
  *
@@ -36,6 +40,7 @@ final class CronController
     {
         foreach (['get', 'post'] as $metodo) {
             $r->{$metodo}('/tarefas/coletar', fn (Request $q) => $this->comChave($q, fn () => $this->coletar($q)));
+            $r->{$metodo}('/tarefas/historico', fn (Request $q) => $this->comChave($q, fn () => $this->historico($q)));
             $r->{$metodo}('/tarefas/limpeza', fn (Request $q) => $this->comChave($q, fn () => $this->limpeza()));
         }
         $r->get('/tarefas/status', fn (Request $q) => $this->comChave($q, fn () => $this->status()));
@@ -79,6 +84,25 @@ final class CronController
         return self::texto(implode("\n", $linhas) . "\n", $resultado['falhou'] ? 500 : 200);
     }
 
+    private function historico(Request $q): Response
+    {
+        $casa = $q->input('casa') ?: null;
+        $inicio = $q->input('inicio') ?: null;
+        if (($casa !== null && !in_array($casa, ExecucaoColeta::CASAS, true))
+            || ($inicio !== null && (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $inicio) || $inicio < '2000-01-01'))) {
+            return self::texto("casa ou inicio inválido\n", 422);
+        }
+        $segundos = max(10, min(240, (int) ($q->input('segundos') ?: 45)));
+        ignore_user_abort(true);
+        @set_time_limit($segundos + 300);
+
+        $fontes = array_filter(($this->fontes)(), static fn ($f): bool => $f instanceof FonteHistorica);
+        $carga = new CargaHistorica($this->pdo, $fontes, $this->relogio, RAIZ . '/storage/cache/carga-historica.lock');
+        $resultado = $carga->rodar($segundos, $casa, $inicio, in_array($q->input('reiniciar'), ['1', 'true', 'sim'], true));
+        // Sempre 200: um dia que falhou fica registrado em "erro" e é refeito na próxima chamada.
+        return Response::json($resultado);
+    }
+
     private function limpeza(): Response
     {
         return self::texto((new LimpezaDiaria($this->pdo, RAIZ . '/storage/cache/api', $this->relogio))->rodar() . "\n");
@@ -99,9 +123,24 @@ final class CronController
         }
         $contagens['pauta_historico'] = $this->pdo->query('SELECT i.casa, count(*) FROM pauta_historico h
             JOIN pauta_itens i ON i.id = h.pauta_item_id GROUP BY i.casa ORDER BY i.casa')->fetchAll(PDO::FETCH_KEY_PAIR);
+        $carga = $this->pdo->query('SELECT casa, inicio, fim, proximo_dia, concluida_em, totais, ultimo_erro
+            FROM carga_historica ORDER BY casa')->fetchAll(PDO::FETCH_ASSOC);
+        foreach ($carga as &$c) {
+            $c['totais'] = json_decode((string) $c['totais'], true);
+        }
+        unset($c);
+        // Espaço ocupado (tabela + índices), para acompanhar a carga histórica na hospedagem.
+        $espaco = [];
+        foreach (['proposicoes', 'votacoes_oficiais', 'votos_parlamentares', 'orientacoes_bancadas', 'parlamentares'] as $tabela) {
+            $stmt = $this->pdo->prepare('SELECT pg_size_pretty(pg_total_relation_size(to_regclass(?)))');
+            $stmt->execute([$tabela]);
+            $espaco[$tabela] = $stmt->fetchColumn();
+        }
         return Response::json([
             'agora' => $this->relogio->agora()->format('c'),
             'contagens' => $contagens,
+            'carga_historica' => $carga,
+            'espaco' => $espaco,
             'execucoes' => $execucoes,
         ]);
     }

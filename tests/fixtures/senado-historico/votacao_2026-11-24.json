@@ -1,0 +1,22 @@
+[
+  {"ano": 2025, "casaSessao": "SF", "codigoMateria": 170001, "codigoSessao": 500100, "codigoSessaoVotacao": 7000, "dataSessao": "2026-11-24",
+   "descricaoVotacao": "Votação nominal do Projeto de Lei nº 2.100, de 2025.", "ementa": "Institui a política de exemplo para os testes.",
+   "identificacao": "PL 2100/2025", "numero": "2100", "resultadoVotacao": "A", "sigla": "PL", "totalVotosAbstencao": null,
+   "totalVotosNao": null, "totalVotosSim": null, "votacaoSecreta": "N",
+   "votos": [
+     {"codigoParlamentar": 6001, "nomeParlamentar": "Helena Senadora", "siglaPartidoParlamentar": "PARTA", "siglaUFParlamentar": "SP", "siglaVotoParlamentar": "Sim"},
+     {"codigoParlamentar": 6002, "nomeParlamentar": "Igor Senador", "siglaPartidoParlamentar": "PARTB", "siglaUFParlamentar": "PE", "siglaVotoParlamentar": "Não"},
+     {"codigoParlamentar": 6900, "nomeParlamentar": "Ex Senador", "siglaPartidoParlamentar": "PARTC", "siglaUFParlamentar": "RS", "siglaVotoParlamentar": "Sim"},
+     {"codigoParlamentar": 6004, "nomeParlamentar": "Joana Senadora", "siglaPartidoParlamentar": "PARTA", "siglaUFParlamentar": "PE", "siglaVotoParlamentar": "P-NRV"}
+   ]},
+  {"ano": 2026, "casaSessao": "SF", "codigoMateria": 170002, "codigoSessao": 500100, "codigoSessaoVotacao": 7001, "dataSessao": "2026-11-24",
+   "descricaoVotacao": "Votação secreta da indicação de autoridade.", "ementa": "Submete à apreciação do Senado a indicação.", "sigla": "MSF",
+   "numero": "10", "resultadoVotacao": "A", "totalVotosSim": 50, "totalVotosNao": 10, "totalVotosAbstencao": 1, "votacaoSecreta": "S", "votos": []},
+  {"ano": 2026, "casaSessao": "SF", "codigoMateria": 170005, "codigoSessao": 500100, "codigoSessaoVotacao": 7003, "dataSessao": "2026-11-24",
+   "descricaoVotacao": "Votação nominal da PEC em primeiro turno.", "ementa": "Altera a Constituição para fins de teste.", "sigla": "PEC",
+   "numero": "5", "ano": 2026, "resultadoVotacao": "R", "votacaoSecreta": "N", "votos": [
+     {"codigoParlamentar": 6001, "nomeParlamentar": "Helena Senadora", "siglaPartidoParlamentar": "PARTA", "siglaUFParlamentar": "SP", "siglaVotoParlamentar": "Não"}
+   ]},
+  {"ano": 2026, "casaSessao": "CN", "codigoMateria": 170009, "codigoSessao": 600100, "codigoSessaoVotacao": 7100, "dataSessao": "2026-11-24",
+   "descricaoVotacao": "Sessão do Congresso: veto.", "ementa": "Veto parcial.", "sigla": "PLN", "numero": "1", "votacaoSecreta": "N", "votos": []}
+]

@@ -162,7 +162,8 @@ final class VotacaoService
                 " . self::abertaSql() . " AS aberta,
                 (SELECT max(i.data_sessao) FROM pauta_itens i WHERE i.proposicao_id = p.id) AS ultima_sessao
             FROM proposicoes p WHERE {$where}
-            ORDER BY aberta DESC, ultima_sessao DESC NULLS LAST, p.id DESC
+            -- Sem pauta (carga histórica), vale a data da última votação.
+            ORDER BY aberta DESC, COALESCE((SELECT max(i.data_sessao) FROM pauta_itens i WHERE i.proposicao_id = p.id), p.data_votacao) DESC NULLS LAST, p.id DESC
             LIMIT " . self::POR_PAGINA . ' OFFSET ' . (($pagina - 1) * self::POR_PAGINA));
         $stmt->execute($params);
         return [

@@ -48,7 +48,7 @@ final class ColetorResultados
             $votacoes = $fonte->votacoes((string) $s['evento_id'], $data, $interessa);
             Transacao::executar($this->pdo, function () use ($casa, $s, $votacoes, $acompanhadas, $agora, &$resumo) {
                 foreach ($votacoes as $v) {
-                    $this->gravarVotacao($casa, (string) $s['evento_id'], $v, $acompanhadas, $agora, $resumo);
+                    $this->gravarSeAcompanhada($casa, (string) $s['evento_id'], $v, $acompanhadas, $agora, $resumo);
                 }
                 $this->pdo->prepare('UPDATE sessoes_plenario SET resultados_coletados_em = ? WHERE casa = ? AND evento_id = ?')
                     ->execute([$agora->format('Y-m-d H:i:sP'), $casa, $s['evento_id']]);
@@ -72,7 +72,7 @@ final class ColetorResultados
     }
 
     /** @param array<int, int> $acompanhadas */
-    private function gravarVotacao(string $casa, string $eventoId, array $v, array $acompanhadas, \DateTimeImmutable $agora, array &$resumo): void
+    private function gravarSeAcompanhada(string $casa, string $eventoId, array $v, array $acompanhadas, \DateTimeImmutable $agora, array &$resumo): void
     {
         // A votação fica ligada à proposição que está na pauta desta sessão; se nenhuma estiver, à primeira conhecida.
         $candidatas = [];
@@ -87,9 +87,20 @@ final class ColetorResultados
         $naPauta = $this->pdo->prepare('SELECT proposicao_id FROM pauta_itens WHERE casa = ? AND evento_id = ? AND proposicao_id = ANY (?::bigint[])');
         $naPauta->execute([$casa, $eventoId, '{' . implode(',', $candidatas) . '}']);
         $proposicaoId = (int) ($naPauta->fetchColumn() ?: $candidatas[0]);
+        self::gravarVotacao($this->pdo, $casa, $eventoId, $v, $proposicaoId, $agora, $resumo, false);
+    }
 
+    /**
+     * Grava (ou regrava) uma votação, os votos e as orientações. Usado também pela carga histórica
+     * ($historico = true): aí os parlamentares que faltam entram de uma vez, sem atualizar os que já existem.
+     * @param array<string, mixed> $v votação no formato de Fonte
+     * @param array<string, int> $resumo
+     */
+    public static function gravarVotacao(PDO $pdo, string $casa, ?string $eventoId, array $v, int $proposicaoId,
+        \DateTimeImmutable $agora, array &$resumo, bool $historico): void
+    {
         $nominal = !$v['secreta'] && $v['votos'] !== [];
-        $stmt = $this->pdo->prepare('INSERT INTO votacoes_oficiais
+        $stmt = $pdo->prepare('INSERT INTO votacoes_oficiais
                 (casa, id_externo, proposicao_id, evento_id, data, descricao, resultado, nominal, secreta, votos_sim, votos_nao, abstencoes, coletada_em)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT (casa, id_externo) DO UPDATE SET proposicao_id = EXCLUDED.proposicao_id, evento_id = EXCLUDED.evento_id,
@@ -103,34 +114,47 @@ final class ColetorResultados
         $votacaoId = (int) $stmt->fetchColumn();
         $resumo['votacoes']++;
 
-        $this->pdo->prepare('DELETE FROM votos_parlamentares WHERE votacao_id = ?')->execute([$votacaoId]);
-        $this->pdo->prepare('DELETE FROM orientacoes_bancadas WHERE votacao_id = ?')->execute([$votacaoId]);
+        $pdo->prepare('DELETE FROM votos_parlamentares WHERE votacao_id = ?')->execute([$votacaoId]);
+        $pdo->prepare('DELETE FROM orientacoes_bancadas WHERE votacao_id = ?')->execute([$votacaoId]);
         if ($nominal) {
             $resumo['nominais']++;
-            $insVoto = $this->pdo->prepare('INSERT INTO votos_parlamentares (votacao_id, casa, parlamentar_id, voto) VALUES (?, ?, ?, ?)
-                ON CONFLICT DO NOTHING');
-            foreach ($v['votos'] as $voto) {
-                ColetorParlamentares::gravar($this->pdo, $casa, [
+            if ($historico) {
+                ColetorParlamentares::inserirFaltantes($pdo, $casa, array_map(static fn (array $voto): array => [
                     'id' => $voto['parlamentar_id'], 'nome' => $voto['nome'], 'partido' => $voto['partido'], 'uf' => $voto['uf'],
-                ], false);
-                $insVoto->execute([$votacaoId, $casa, $voto['parlamentar_id'], $voto['voto']]);
-                $resumo['votos']++;
+                ], $v['votos']));
+            } else {
+                foreach ($v['votos'] as $voto) {
+                    ColetorParlamentares::gravar($pdo, $casa, [
+                        'id' => $voto['parlamentar_id'], 'nome' => $voto['nome'], 'partido' => $voto['partido'], 'uf' => $voto['uf'],
+                    ], false);
+                }
             }
-            $insOri = $this->pdo->prepare('INSERT INTO orientacoes_bancadas (votacao_id, bancada, orientacao) VALUES (?, ?, ?) ON CONFLICT DO NOTHING');
+            // Um INSERT por lote de votos (uma votação da Câmara tem ~500).
+            foreach (array_chunk($v['votos'], 250) as $lote) {
+                $params = [];
+                foreach ($lote as $voto) {
+                    array_push($params, $votacaoId, $casa, $voto['parlamentar_id'], $voto['voto'], $voto['partido']);
+                }
+                $pdo->prepare('INSERT INTO votos_parlamentares (votacao_id, casa, parlamentar_id, voto, partido) VALUES '
+                    . implode(', ', array_fill(0, count($lote), '(?, ?, ?, ?, ?)')) . ' ON CONFLICT DO NOTHING')->execute($params);
+                $resumo['votos'] += count($lote);
+            }
+            $insOri = $pdo->prepare('INSERT INTO orientacoes_bancadas (votacao_id, bancada, orientacao) VALUES (?, ?, ?) ON CONFLICT DO NOTHING');
             foreach ($v['orientacoes'] as $o) {
                 $insOri->execute([$votacaoId, $o['bancada'], $o['orientacao']]);
             }
         }
 
-        $upd = $this->pdo->prepare("UPDATE pauta_itens SET situacao_item = 'votado'
+        $upd = $pdo->prepare("UPDATE pauta_itens SET situacao_item = 'votado'
             WHERE casa = ? AND evento_id = ? AND proposicao_id = ? AND situacao_item <> 'votado' RETURNING id");
         $upd->execute([$casa, $eventoId, $proposicaoId]);
         foreach ($upd->fetchAll(PDO::FETCH_COLUMN) as $itemId) {
-            $this->pdo->prepare('INSERT INTO pauta_historico (pauta_item_id, mudanca, detalhes, detectada_em) VALUES (?, ?, ?, ?)')
+            $pdo->prepare('INSERT INTO pauta_historico (pauta_item_id, mudanca, detalhes, detectada_em) VALUES (?, ?, ?, ?)')
                 ->execute([$itemId, 'votado', $v['resultado'] ?? $v['descricao'], $agora->format('Y-m-d H:i:sP')]);
             $resumo['itens_votados']++;
         }
-        $this->pdo->prepare('UPDATE proposicoes SET data_votacao = ?::date, atualizado_em = now() WHERE id = ?')
+        // GREATEST: a carga histórica, que grava votações antigas, não volta a data da última votação.
+        $pdo->prepare('UPDATE proposicoes SET data_votacao = GREATEST(data_votacao, ?::date), atualizado_em = now() WHERE id = ?')
             ->execute([$v['data']->format('Y-m-d'), $proposicaoId]);
     }
 }

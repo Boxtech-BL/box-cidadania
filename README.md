@@ -51,6 +51,15 @@ Os textos de termos, privacidade e consentimento são **rascunhos** e precisam d
 
 Os campos das respostas foram escritos a partir da documentação oficial e testados com respostas de exemplo em `tests/fixtures/`. Na primeira execução com as APIs reais, rode o workflow "Coleta agendada" (ou `php cron/coletar.php --forcar`) e confira `coleta_execucoes`: o Senado em especial muda nomes de campo entre serviços, e a leitura aceita mais de um caminho, mas pode precisar de ajuste.
 
+
+### Carga histórica das votações (desde dez/2021)
+
+Para a comparação com a votação real valer também para matérias já votadas, as votações do plenário da Câmara e do Senado desde 01/12/2021 são carregadas uma vez, com o resultado, os votos nominais e (na Câmara) a orientação das bancadas, nas mesmas tabelas da coleta (`proposicoes`, `votacoes_oficiais`, `votos_parlamentares`, `orientacoes_bancadas`).
+
+- **Como rodar**: Actions > Carga histórica > Run workflow. O workflow chama `/tarefas/historico` (mesma `CRON_CHAVE`) várias vezes seguidas; cada chamada grava dias inteiros por cerca de 45 s e o servidor guarda o próximo dia em `carga_historica`. Se parar no meio, rode de novo: continua de onde parou. Com SSH: `php cron/carga_historica.php`.
+- **O que entra**: só votações ligadas a PL, PEC, PLP, MPV, PDL e PLV. A proposição entra encerrada (votação no app fechada) e aparece em "Todas as proposições" ordenada pela data da última votação. Na Câmara a fonte é `/votacoes?idOrgao=180` dia a dia; no Senado, o serviço novo `/dadosabertos/votacao` (o `/plenario/lista/votacao` está marcado como descontinuado).
+- **Parlamentares que saíram do mandato** entram pelos votos com `em_exercicio = falso` e aparecem só nas votações em que votaram. Um voto antigo não troca o partido atual de quem está no mandato; o partido da época fica em `votos_parlamentares.partido`.
+- **Volume estimado**: ~7 mil votações e ~1,5 milhão de votos individuais (Câmara ~420 por votação nominal), algo como 150 a 250 MB com índices. `/tarefas/status` mostra o andamento e o espaço de cada tabela.
 ### O que a etapa 4 entrega (votação e resultados)
 
 - **Só matérias principais**: PL, PEC, PLP, MPV, PDL e PLV (a medida provisória depois de alterada pela Câmara), em `src/Votacao/Materias.php`. Requerimentos, mensagens e outros itens de procedimento não aparecem na pauta pública, na lista nem na votação. Sessão que só tem esses itens mostra "Nenhum projeto para votar nesta sessão".
@@ -67,7 +76,7 @@ public/       index.php (único ponto de entrada), assets, manifest, service wor
 src/          Auth (cadastro, login, consentimento), Coleta (Câmara, Senado, pauta, resultados), Http (rotas, sessão, páginas), Mail, Support, Views
 config/       bootstrap.php (autoload e .env)
 migrations/   SQL numerado; aplicado sozinho no primeiro acesso depois de cada publicação
-cron/         tarefas agendadas (coleta de hora em hora e limpeza diária)
+cron/         tarefas agendadas (coleta de hora em hora, limpeza diária e carga histórica)
 bin/          migrar.php
 tests/        rodar.php, casos/ e fixtures/ (respostas de exemplo das APIs)
 storage/      logs, e-mails em modo log e cache (fora do Git)

@@ -13,7 +13,7 @@ PHP 8.1+ e PostgreSQL, sem Composer, sem Node e sem Docker no servidor, no mesmo
 | 1. Banco e cadastro | pronta |
 | 2. Coleta da Câmara | pronta (falta conferir com a API real) |
 | 3. Coleta do Senado | pronta (falta conferir com a API real) |
-| 4. Votação e resultados | a fazer |
+| 4. Votação e resultados | a fazer (a página inicial já lista a pauta da semana, sem voto) |
 | 5. Painel administrativo | a fazer |
 | 6. Painel público | a fazer |
 | 7. Publicação | workflow pronto; falta configurar a hospedagem |

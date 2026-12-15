@@ -36,7 +36,7 @@ Os textos de termos, privacidade e consentimento são **rascunhos** e precisam d
 ### O que as etapas 2 e 3 entregam (coleta)
 
 - **Pauta em janela móvel** de hoje até 7 dias à frente, nas duas casas, só com sessões deliberativas do plenário:
-  - Câmara: `GET /eventos?siglaOrgao=PLEN` (segue o link `next` e deduplica por id, sem confiar no total), `GET /eventos/{id}/pauta`, `GET /proposicoes/{id}`, `/autores` e `/temas`. As sessões extraordinárias entram porque o filtro é pela descrição do tipo ("Sessão Deliberativa ...") e não por um código fixo.
+  - Câmara: `GET /eventos?idOrgao=180` (Plenário) (segue o link `next` e deduplica por id, sem confiar no total), `GET /eventos/{id}/pauta`, `GET /proposicoes/{id}`, `/autores` e `/temas`. As sessões extraordinárias entram porque o filtro é pela descrição do tipo ("Sessão Deliberativa ...") e não por um código fixo.
   - Senado: `GET /plenario/agenda/dia/{AAAAMMDD}.json` para cada dia da janela (fora as sessões do Congresso e as não deliberativas), `GET /materia/{codigo}.json` e `/materia/textos/{codigo}.json`.
 - **Mudanças da pauta** a cada execução: cada item fica `novo`, `mantido`, `retirado`, `adiado` ou `votado`, e toda mudança vai para `pauta_historico` (inclusive `reincluido` e `remarcado`). Saiu da pauta da sessão: retirado; passou para uma sessão posterior, sessão cancelada ou fora da agenda: adiado. Quando a fonte diz "Retirado de pauta" ou "Adiada", vale o que ela diz.
 - **Pauta ainda não divulgada**: sessão futura com pauta vazia fica com `sessoes_plenario.pauta_divulgada = false` e nenhum item é dado como retirado.

@@ -14,7 +14,7 @@ use BoxCidadania\Coleta\Normaliza as N;
 final class CamaraFonte implements Fonte
 {
     public const BASE = 'https://dadosabertos.camara.leg.br/api/v2';
-    /** Órgão do Plenário na API. */
+    /** Órgão do Plenário na API (GET /orgaos?sigla=PLEN). Em /eventos, siglaOrgao dá HTTP 400. */
     public const ID_PLENARIO = 180;
 
     public function __construct(private ClienteHttp $http, private string $base = self::BASE)
@@ -33,7 +33,7 @@ final class CamaraFonte implements Fonte
         $url = $this->base . '/eventos?' . http_build_query([
             'dataInicio' => $inicio->format('Y-m-d'),
             'dataFim' => $fim->format('Y-m-d'),
-            'siglaOrgao' => 'PLEN',
+            'idOrgao' => self::ID_PLENARIO,
             'ordem' => 'ASC',
             'ordenarPor' => 'dataHoraInicio',
             'itens' => 100,

@@ -30,6 +30,10 @@ CREATE TABLE parlamentares_exercicios (
     FOREIGN KEY (casa, parlamentar_id) REFERENCES parlamentares(casa, id) ON DELETE CASCADE
 );
 
+-- Partido do parlamentar na data do voto. A carga histórica (004_carga_historica.sql) cria a mesma coluna;
+-- IF NOT EXISTS deixa as duas migrations rodarem em qualquer ordem.
+ALTER TABLE votos_parlamentares ADD COLUMN IF NOT EXISTS partido TEXT;
+
 CREATE INDEX IF NOT EXISTS votos_parlamentares_parlamentar_idx ON votos_parlamentares (casa, parlamentar_id);
 CREATE INDEX IF NOT EXISTS votacoes_oficiais_casa_data_idx ON votacoes_oficiais (casa, data) WHERE nominal;
 

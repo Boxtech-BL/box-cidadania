@@ -179,3 +179,65 @@ Testes::add('http: seus parlamentares e página do parlamentar', function (PDO $
     igual(404, $app->atender(new Request('GET', '/parlamentar', ['casa' => 'senado', 'id' => '999']))->status);
     igual(404, $app->atender(new Request('GET', '/parlamentar', ['casa' => 'x', 'id' => '6001']))->status);
 });
+
+Testes::add('página inicial: votações do dia anterior, quem faltou e partidos', function (PDO $pdo) {
+    $prop = criarProposicao($pdo);
+    $pdo->exec("INSERT INTO parlamentares (id, casa, nome, partido, uf) VALUES
+        (11, 'camara', 'Ana A', 'PA', 'PE'), (12, 'camara', 'Bia A', 'PA', 'SP'), (13, 'camara', 'Caio A', 'PX', 'RJ'),
+        (21, 'camara', 'Davi B', 'PB', 'PE'), (22, 'camara', 'Eva B', 'PB', 'BA'), (23, 'camara', 'Fábio B', 'PB', 'MG'),
+        (31, 'camara', 'Gil C', 'PC', 'AC'), (41, 'camara', 'Hugo Licenciado', 'PB', 'AM'),
+        (51, 'senado', 'Iara Senadora', 'PS', 'PE')");
+    // Hugo estava licenciado no dia; os outros não têm período (cadastro ainda não consultado) e contam por estarem em exercício.
+    $pdo->exec("INSERT INTO parlamentares_exercicios (casa, parlamentar_id, inicio, fim) VALUES ('camara', 41, '2023-02-01', '2026-12-01')");
+    $votacao = function (string $casa, string $id, string $data) use ($pdo, $prop): int {
+        $stmt = $pdo->prepare("INSERT INTO votacoes_oficiais (casa, id_externo, proposicao_id, data, nominal, resultado, votos_sim, votos_nao)
+            VALUES (?, ?, ?, ?, true, 'aprovada', 5, 1) RETURNING id");
+        $stmt->execute([$casa, $id, $prop, $data]);
+        return (int) $stmt->fetchColumn();
+    };
+    $voto = fn (int $v, string $casa, int $p, string $voto, ?string $partido = null) => $pdo->prepare('INSERT INTO votos_parlamentares (votacao_id, casa, parlamentar_id, voto, partido) VALUES (?, ?, ?, ?, ?)')->execute([$v, $casa, $p, $voto, $partido]);
+
+    $votacao('camara', 'antiga', '2026-12-01 20:00');       // fora da janela de 7 dias
+    $votacao('camara', 'hoje', '2026-12-15 15:00');         // hoje não é "dia anterior"
+    $votacao('camara', 'semana', '2026-12-09 20:00');       // dia anterior mais antigo que 10/12
+    $v1 = $votacao('camara', 'v1', '2026-12-10 19:00');
+    $v2 = $votacao('camara', 'v2', '2026-12-10 23:30');     // 23h30 em Brasília ainda é 10/12
+    foreach ([11, 12] as $id) {
+        $voto($v1, 'camara', $id, 'sim');
+        $voto($v2, 'camara', $id, 'nao');
+    }
+    $voto($v1, 'camara', 13, 'obstrucao', 'PA');            // votou pelo PA, hoje está no PX
+    $voto($v2, 'camara', 13, 'sim', 'PA');
+    $voto($v1, 'camara', 21, 'sim');
+    $voto($v2, 'camara', 21, 'sim');
+    $voto($v1, 'camara', 22, 'sim');                         // só uma das duas: presente no dia
+    $s1 = $votacao('senado', 's1', '2026-12-09 16:00');
+    $voto($s1, 'senado', 51, 'ls');
+
+    $resumo = (new \BoxCidadania\Parlamentares\VotacoesDoDia($pdo, relogioEm('2026-12-15 10:00')))->resumo();
+    igual(['camara', 'senado'], array_column($resumo, 'casa'));
+    $c = $resumo[0];
+    igual('2026-12-10', $c['dia']->format('Y-m-d'));
+    igual(['v1', 'v2'], array_map(fn ($v) => $pdo->query("SELECT id_externo FROM votacoes_oficiais WHERE id = {$v['votacao_id']}")->fetchColumn(), $c['votacoes']));
+    igual(7, $c['esperados'], 'sem o licenciado');
+    igual(5, $c['presentes']);
+    igual(['Fábio B', 'Gil C'], array_column($c['faltaram'], 'nome'));
+    igual([false, false], array_column($c['faltaram'], 'justificada'));
+    $pa = $c['maior_presenca'][0];
+    igual(['PA', 3, 1.0], [$pa['partido'], $pa['parlamentares'], $pa['presenca']], 'Caio conta no PA, partido da data do voto');
+    igual(['PB'], array_column($c['maior_ausencia'], 'partido'), 'PC (1 deputado) fica fora; PB não se repete');
+    igual(0.5, $c['maior_ausencia'][0]['presenca']); // Davi 2/2, Eva 1/2, Fábio 0/2 => 3/6
+
+    $s = $resumo[1];
+    igual('2026-12-09', $s['dia']->format('Y-m-d'));
+    igual([true], array_column($s['faltaram'], 'justificada'));
+    igual([], $s['maior_presenca'], 'menos de 3 senadores no partido');
+
+    $inicio = (new App($pdo, new Sessao(false), new LogMailer(), relogioEm('2026-12-15 10:00')))->atender(new Request('GET', '/'))->corpo;
+    foreach (['Votações do dia anterior', 'quinta-feira, 10/12', '5 de 7', 'Partidos com maior presença', 'Partidos com maior ausência',
+        'Quem faltou (2)', 'Gil C', 'ausência justificada', 'quarta-feira, 09/12'] as $trecho) {
+        afirmar(str_contains($inicio, $trecho), "falta {$trecho}");
+    }
+    $vazio = (new App($pdo, new Sessao(false), new LogMailer(), relogioEm('2027-03-01 10:00')))->atender(new Request('GET', '/'))->corpo;
+    afirmar(str_contains($vazio, 'Nenhuma votação nominal no plenário nos últimos 7 dias'));
+});

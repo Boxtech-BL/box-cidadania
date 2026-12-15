@@ -16,4 +16,4 @@ CREATE TABLE carga_historica (
 CREATE INDEX proposicoes_data_votacao_idx ON proposicoes (data_votacao DESC NULLS LAST);
 
 -- Partido do parlamentar na data do voto (parlamentares.partido guarda só o atual; em 5 anos há muita troca).
-ALTER TABLE votos_parlamentares ADD COLUMN partido TEXT;
+ALTER TABLE votos_parlamentares ADD COLUMN IF NOT EXISTS partido TEXT;

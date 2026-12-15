@@ -6,7 +6,11 @@ namespace BoxCidadania;
 
 use BoxCidadania\Auth\AuthService;
 use BoxCidadania\Auth\LimiteTaxa;
+use BoxCidadania\Coleta\Camara\CamaraFonte;
+use BoxCidadania\Coleta\ClienteHttpCurl;
+use BoxCidadania\Coleta\Senado\SenadoFonte;
 use BoxCidadania\Http\AuthController;
+use BoxCidadania\Http\CronController;
 use BoxCidadania\Http\Request;
 use BoxCidadania\Http\Response;
 use BoxCidadania\Http\Router;
@@ -34,6 +38,7 @@ final class App
         public readonly Sessao $sessao,
         public readonly Mailer $mailer,
         Clock $relogio = new Clock(),
+        ?\Closure $fontesColeta = null,
     ) {
         $urlBase = rtrim(Env::get('APP_URL', 'http://localhost:8000'), '/');
         $this->prefixo = rtrim((string) parse_url($urlBase, PHP_URL_PATH), '/');
@@ -58,6 +63,14 @@ final class App
         ]);
         $this->router = new Router();
         (new AuthController($this->auth, $sessao, $view, $pdo, $prefixo))->registrar($this->router);
+        (new CronController($pdo, $fontesColeta ?? self::fontesColeta(...), Env::get('CRON_CHAVE'), $relogio))->registrar($this->router);
+    }
+
+    /** @return array<string, \BoxCidadania\Coleta\Fonte> */
+    public static function fontesColeta(): array
+    {
+        $http = ClienteHttpCurl::padrao();
+        return ['camara' => new CamaraFonte($http), 'senado' => new SenadoFonte($http)];
     }
 
     public static function criarMailer(): Mailer

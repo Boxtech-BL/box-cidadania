@@ -16,6 +16,8 @@ final class Request
         public readonly array $query = [],
         public readonly array $post = [],
         public readonly string $ip = '0.0.0.0',
+        /** @var array<string, string> nomes em minúsculas */
+        public readonly array $cabecalhos = [],
     ) {
     }
 
@@ -28,13 +30,24 @@ final class Request
             $caminho = substr($caminho, strlen($prefixo));
         }
         $caminho = '/' . trim($caminho, '/');
-        return new self(strtoupper($_SERVER['REQUEST_METHOD'] ?? 'GET'), $caminho, $_GET, $_POST, $_SERVER['REMOTE_ADDR'] ?? '0.0.0.0');
+        $cabecalhos = [];
+        foreach ($_SERVER as $nome => $valor) {
+            if (is_string($valor) && str_starts_with((string) $nome, 'HTTP_')) {
+                $cabecalhos[strtolower(str_replace('_', '-', substr((string) $nome, 5)))] = $valor;
+            }
+        }
+        return new self(strtoupper($_SERVER['REQUEST_METHOD'] ?? 'GET'), $caminho, $_GET, $_POST, $_SERVER['REMOTE_ADDR'] ?? '0.0.0.0', $cabecalhos);
     }
 
     public function input(string $chave, string $padrao = ''): string
     {
         $valor = $this->post[$chave] ?? $this->query[$chave] ?? $padrao;
         return is_string($valor) ? $valor : $padrao;
+    }
+
+    public function cabecalho(string $nome): ?string
+    {
+        return $this->cabecalhos[strtolower($nome)] ?? null;
     }
 
     public function marcado(string $chave): bool

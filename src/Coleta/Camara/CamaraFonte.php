@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace BoxCidadania\Coleta\Camara;
 
 use BoxCidadania\Coleta\ClienteHttp;
+use BoxCidadania\Coleta\ErroApi;
 use BoxCidadania\Coleta\FonteHistorica;
 use BoxCidadania\Coleta\Normaliza as N;
 
@@ -163,7 +164,8 @@ final class CamaraFonte implements FonteHistorica
             if ($id === '') {
                 continue;
             }
-            $det = $this->http->getJson("{$this->base}/votacoes/" . rawurlencode($id), $cacheDetalhe)['dados'] ?? [];
+            // Algumas votações da lista dão 404 no detalhe: fica só o que a lista trouxe.
+            $det = $this->getOpcional("{$this->base}/votacoes/" . rawurlencode($id), $cacheDetalhe)['dados'] ?? [];
             $det = is_array($det) ? $det + $v : $v;
 
             // Matérias em ordem de preferência: o objeto da votação, as afetadas e os objetos possíveis.
@@ -191,6 +193,17 @@ final class CamaraFonte implements FonteHistorica
                 $m['tipo'] ??= '?';
             }
             unset($m);
+            // Muitas votações (sobretudo as nominais) não trazem as proposições afetadas: vale o objeto da
+            // votação ou, sem ele, a proposição do próprio id da votação ("{idProposicao}-{sequência}").
+            if ($objeto === null && $materias === [] && preg_match('/^(\d+)-\d+$/', $id, $m)) {
+                $objeto = (int) $m[1];
+            }
+            if ($objeto !== null && !isset($materias[$objeto])) {
+                $basica = $this->proposicaoBasica($objeto, N::texto(is_string($det['proposicaoObjeto'] ?? null) ? $det['proposicaoObjeto'] : null));
+                if ($basica !== null) {
+                    $materias[$objeto] = $basica;
+                }
+            }
             if ($objeto !== null && isset($materias[$objeto])) {
                 $materias = [$objeto => $materias[$objeto]] + $materias;
             }
@@ -205,7 +218,7 @@ final class CamaraFonte implements FonteHistorica
 
             $votos = [];
             $contagem = ['sim' => 0, 'nao' => 0, 'abstencao' => 0];
-            foreach (N::lista($this->http->getJson("{$this->base}/votacoes/" . rawurlencode($id) . '/votos')['dados'] ?? []) as $voto) {
+            foreach (N::lista($this->getOpcional("{$this->base}/votacoes/" . rawurlencode($id) . '/votos')['dados'] ?? []) as $voto) {
                 $dep = $voto['deputado_'] ?? [];
                 if (!isset($dep['id'])) {
                     continue;
@@ -224,7 +237,7 @@ final class CamaraFonte implements FonteHistorica
             }
             $orientacoes = [];
             if ($votos) {
-                foreach (N::lista($this->http->getJson("{$this->base}/votacoes/" . rawurlencode($id) . '/orientacoes')['dados'] ?? []) as $o) {
+                foreach (N::lista($this->getOpcional("{$this->base}/votacoes/" . rawurlencode($id) . '/orientacoes')['dados'] ?? []) as $o) {
                     $bancada = N::texto($o['siglaPartidoBloco'] ?? null);
                     $orientacao = N::texto($o['orientacaoVoto'] ?? null);
                     if ($bancada && $orientacao) {
@@ -255,6 +268,42 @@ final class CamaraFonte implements FonteHistorica
             ];
         }
         return $votacoes;
+    }
+
+    /**
+     * Tipo, número, ano e ementa de uma proposição. "PL 1001/2026" (campo proposicaoObjeto da lista) evita a chamada;
+     * sem isso, GET /proposicoes/{id}. Null se a proposição não existir na API.
+     * @return array<string, mixed>|null
+     */
+    private function proposicaoBasica(int $id, ?string $rotulo): ?array
+    {
+        if ($rotulo !== null && preg_match('#^([A-Za-z]{2,6})\s+(\d+)/(\d{4})$#', trim($rotulo), $m)) {
+            return ['id_externo' => $id, 'tipo' => strtoupper($m[1]), 'numero' => (int) $m[2], 'ano' => (int) $m[3], 'ementa' => null];
+        }
+        $p = $this->getOpcional("{$this->base}/proposicoes/{$id}", 24 * 3600)['dados'] ?? null;
+        if (!is_array($p)) {
+            return null;
+        }
+        return [
+            'id_externo' => $id,
+            'tipo' => N::texto($p['siglaTipo'] ?? null) ?? '?',
+            'numero' => N::inteiro($p['numero'] ?? null),
+            'ano' => N::inteiro($p['ano'] ?? null),
+            'ementa' => N::texto($p['ementa'] ?? null),
+        ];
+    }
+
+    /** GET que trata 404 como resposta vazia (a API lista votações cujo detalhe não existe). */
+    private function getOpcional(string $url, int $cache = 0): array
+    {
+        try {
+            return $this->http->getJson($url, $cache);
+        } catch (ErroApi $e) {
+            if (str_starts_with($e->getMessage(), 'HTTP 404')) {
+                return [];
+            }
+            throw $e;
+        }
     }
 
     public function parlamentares(): array

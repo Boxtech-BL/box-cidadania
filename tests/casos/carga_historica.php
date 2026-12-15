@@ -12,7 +12,10 @@ use BoxCidadania\Http\Request;
 function clienteHistoricoCamara(): ClienteFixture
 {
     $lista = json_decode((string) file_get_contents(RAIZ . '/tests/fixtures/camara/resultados/eventos_70001_votacoes.json'), true);
-    return new ClienteFixture(['camara/resultados', 'camara/comum'], [
+    $lista['dados'][] = ['id' => '2400002-7', 'data' => '2026-11-24', 'siglaOrgao' => 'PLEN', 'proposicaoObjeto' => 'PEC 2/2026',
+        'uriProposicaoObjeto' => 'https://dadosabertos.camara.leg.br/api/v2/proposicoes/2400002', 'aprovacao' => 0];
+    $lista['dados'][] = ['id' => '2400777-3', 'data' => '2026-11-24', 'siglaOrgao' => 'PLEN', 'descricao' => 'Detalhe some da API (404).'];
+    return new ClienteFixture(['camara/resultados', 'camara/comum', 'camara/historico'], [
         '#/votacoes\?.*dataInicio=2026-11-24#' => $lista,
         '#/votacoes\?#' => ['dados' => [], 'links' => []],
     ]);
@@ -37,10 +40,15 @@ Testes::add('carga histórica câmara: dia a dia, só PL/PEC/..., proposição e
     $c = $r['casas']['camara'];
     igual(['2026-11-23', '2026-11-25', '2026-11-26'], [$c['inicio'], $c['fim'], $c['proximo_dia']]);
     igual(3, $c['nesta_chamada']['dias']);
-    igual(2, $c['totais']['votacoes'], 'a votação do requerimento fica de fora');
-    igual(1, $c['totais']['nominais']);
-    igual(6, $c['totais']['votos']);
-    igual(2, $c['totais']['proposicoes_novas']);
+    igual(3, $c['totais']['votacoes'], 'a votação do requerimento e a que dá 404 ficam de fora');
+    igual(2, $c['totais']['nominais']);
+    igual(8, $c['totais']['votos']);
+    igual(3, $c['totais']['proposicoes_novas']);
+    igual(null, $c['erro'], 'o 404 no detalhe não trava o dia');
+    // Votação sem proposições afetadas: vale o objeto ("PEC 2/2026", sem chamada extra).
+    $pec = $pdo->query("SELECT p.tipo, p.numero, p.ano, v.resultado, v.nominal FROM votacoes_oficiais v JOIN proposicoes p ON p.id = v.proposicao_id
+        WHERE v.id_externo = '2400002-7'")->fetch();
+    igual(['PEC', 2, 2026, 'rejeitada', true], [$pec['tipo'], (int) $pec['numero'], (int) $pec['ano'], $pec['resultado'], $pec['nominal']]);
     afirmar(!in_array('votacoes_9999999-1_votos.json', $http->semArquivo, true), 'não busca votos do requerimento');
 
     $p = $pdo->query("SELECT * FROM proposicoes WHERE casa = 'camara' AND id_externo = 2400001")->fetch();
@@ -71,8 +79,8 @@ Testes::add('carga histórica câmara: dia a dia, só PL/PEC/..., proposição e
     igual(true, $r['concluida']);
     $r = $carga->rodar(60, null, '2026-11-24', true);
     igual(2, $r['casas']['camara']['nesta_chamada']['dias']);
-    igual(2, (int) $pdo->query("SELECT count(*) FROM votacoes_oficiais WHERE casa = 'camara'")->fetchColumn());
-    igual(6, (int) $pdo->query('SELECT count(*) FROM votos_parlamentares')->fetchColumn());
+    igual(3, (int) $pdo->query("SELECT count(*) FROM votacoes_oficiais WHERE casa = 'camara'")->fetchColumn());
+    igual(8, (int) $pdo->query('SELECT count(*) FROM votos_parlamentares')->fetchColumn());
 });
 
 Testes::add('carga histórica: data de votação não volta e a coleta recente não perde o que já tinha', function (PDO $pdo) {
@@ -139,4 +147,19 @@ Testes::add('tarefas: carga histórica pelo endereço, com chave, e situação n
     $status = json_decode($app->atender(new Request('GET', '/tarefas/status', [], [], '1.1.1.1', $cab))->corpo, true);
     igual('senado', $status['carga_historica'][0]['casa']);
     afirmar(isset($status['espaco']['votos_parlamentares']), json_encode($status['espaco']));
+});
+
+Testes::add('carga histórica: dia que a API recusa 3 vezes seguidas é pulado e anotado', function (PDO $pdo) {
+    // 25/11 sem resposta (404) no Senado.
+    $cliente = fn () => new ClienteFixture(['senado'], ['#/votacao\\?dataInicio=2026-11-2[46]&#' => []]);
+    $rodar = fn () => (new CargaHistorica($pdo, ['senado' => new SenadoFonte($cliente())], relogioEm('2026-11-26 10:00')))->rodar(60, null, '2026-11-24');
+    $r1 = $rodar();
+    igual('2026-11-25', $r1['casas']['senado']['proximo_dia']);
+    igual('2026-11-25', $rodar()['casas']['senado']['proximo_dia'], 'segunda falha ainda não pula');
+    $r3 = $rodar();
+    afirmar(str_ends_with((string) $r3['casas']['senado']['erro'], '(dia pulado)'), (string) $r3['casas']['senado']['erro']);
+    igual(['2026-11-25'], $r3['casas']['senado']['totais']['dias_pulados']);
+    $r4 = $rodar();
+    igual(true, $r4['concluida'], json_encode($r4));
+    igual('2026-11-27', $r4['casas']['senado']['proximo_dia']);
 });

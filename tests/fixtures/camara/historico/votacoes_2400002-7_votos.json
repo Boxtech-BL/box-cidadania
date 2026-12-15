@@ -1,0 +1,4 @@
+{"dados": [
+  {"tipoVoto": "Não", "deputado_": {"id": 204500, "nome": "Ana Exemplo", "siglaPartido": "PARTA", "siglaUf": "SP"}},
+  {"tipoVoto": "Sim", "deputado_": {"id": 204510, "nome": "Carla Teste", "siglaPartido": "PARTB", "siglaUf": "PE"}}
+], "links": []}

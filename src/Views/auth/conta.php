@@ -26,6 +26,12 @@
 </section>
 
 <section>
+  <h2>Acompanhar meu Deputado ou Senador</h2>
+  <p>Receba por e-mail, todo dia, toda semana ou todo mês, um relatório de como votaram os parlamentares que você escolher.
+    <a href="<?= e($url('/acompanhar')) ?>">Escolher parlamentares e frequência</a></p>
+</section>
+
+<section>
   <h2>Meus dados</h2>
   <p><a href="<?= e($url('/meus-votos')) ?>">Ver meus votos</a></p>
   <form method="post" action="<?= e($url('/conta/apagar-votos')) ?>" class="inline" data-confirmar="Apagar todos os seus votos? Isso não pode ser desfeito.">

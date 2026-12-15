@@ -7,6 +7,7 @@
     <li>E-mail e senha (guardada só como hash), para a conta.</li>
     <li>Estado e, se você quiser, município, para os resultados regionais. Não pedimos CPF, endereço nem localização.</li>
     <li>Os seus votos (opinião política, dado pessoal sensível), só com o seu consentimento específico.</li>
+    <li>Se você usar "Acompanhar meu Deputado ou Senador", a lista dos parlamentares escolhidos e a frequência do e-mail, só para enviar o relatório. Você descadastra com um clique no próprio e-mail, e tudo é apagado com a conta.</li>
     <li>O endereço IP, guardado apenas como código irreversível e por até 30 dias, para limitar abusos.</li>
   </ul>
   <h2>Como protegemos os votos</h2>

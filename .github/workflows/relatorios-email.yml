@@ -1,0 +1,51 @@
+# Envia os relatórios de "Acompanhar meu Deputado ou Senador" por e-mail, em lotes, de hora em hora das 9h às 20h
+# (Brasília). Usa a mesma CRON_CHAVE da "Coleta agendada" (secret do GitHub + .env do servidor).
+#
+# Cada hora: chama /tarefas/relatorios até não sobrar relatório devido, até bater o limite de e-mails por hora
+# (RELATORIOS_MAX_POR_HORA no .env, padrão 200) ou até 10 chamadas. O que sobrar vai na hora seguinte.
+# Diário: manhã do dia seguinte. Semanal: segunda. Mensal: dia 1º. Começa às 9h para a coleta das 7h e 8h
+# já ter gravado as votações da noite anterior.
+#
+# Rodar na hora: Actions > Relatórios por e-mail > Run workflow.
+name: Relatórios por e-mail
+
+on:
+  schedule:
+    - cron: '37 12-23 * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: relatorios-email
+  cancel-in-progress: false
+
+jobs:
+  enviar:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      CHAVE: ${{ secrets.CRON_CHAVE }}
+      URL: ${{ vars.CIDADANIA_URL || 'https://www.boxtech.com.br/cidadania' }}
+    steps:
+      - name: Enviar em lotes
+        run: |
+          if [ -z "$CHAVE" ]; then
+            echo "::error::CRON_CHAVE não chegou ao workflow (Settings > Secrets and variables > Actions)."
+            exit 1
+          fi
+          for i in $(seq 1 10); do
+            codigo=$(curl -sS -o resposta.json -w '%{http_code}' --max-time 300 -X POST \
+              -H "X-Cron-Chave: $CHAVE" -A 'BoxCidadania-agendador/1.0' "$URL/tarefas/relatorios?segundos=40" || echo 000)
+            echo "Lote $i: HTTP $codigo $(cat resposta.json 2>/dev/null)"
+            case "$codigo" in
+              200) ;;
+              403) echo "::error::Chave recusada: a CRON_CHAVE do GitHub é diferente da do .env do servidor."; exit 1 ;;
+              404) echo "::error::Endereço não encontrado: falta CRON_CHAVE no .env do servidor ou a publicação ainda não chegou."; exit 1 ;;
+              *) echo "::warning::Falha no lote (HTTP $codigo). Detalhes em storage/logs/erros-AAAA-MM.log no servidor."; exit 1 ;;
+            esac
+            if jq -e '.ocupado == true or .pendentes == 0 or .limite_hora == true or (.enviados + .sem_atividade == 0)' resposta.json > /dev/null; then
+              break
+            fi
+          done
+          if jq -e '.falhas > 0' resposta.json > /dev/null; then
+            echo "::warning::Houve falhas de envio. Confira o SMTP (MAIL_*) no .env do servidor e storage/logs/erros-AAAA-MM.log."
+          fi

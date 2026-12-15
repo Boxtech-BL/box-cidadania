@@ -142,15 +142,21 @@ final class CamaraFonte implements FonteHistorica, FonteTramitacao
 
     public function votacoesDoDia(\DateTimeImmutable $dia, callable $interessa): array
     {
+        // Na API, dataFim igual a dataInicio devolve só uma parte do dia (em 03/05/2023, 1 de 6 votações):
+        // pede até o dia seguinte e fica só com as votações deste dia.
         $url = $this->base . '/votacoes?' . http_build_query([
             'idOrgao' => self::ID_PLENARIO,
             'dataInicio' => $dia->format('Y-m-d'),
-            'dataFim' => $dia->format('Y-m-d'),
+            'dataFim' => $dia->modify('+1 day')->format('Y-m-d'),
             'ordem' => 'ASC',
             'ordenarPor' => 'dataHoraRegistro',
             'itens' => 100,
         ]);
-        return $this->montar($this->paginar($url, 0), null, $dia->setTime(12, 0),
+        $doDia = array_values(array_filter(
+            $this->paginar($url, 0),
+            static fn (array $v): bool => substr((string) ($v['data'] ?? $v['dataHoraRegistro'] ?? ''), 0, 10) === $dia->format('Y-m-d'),
+        ));
+        return $this->montar($doDia, null, $dia->setTime(12, 0),
             static fn (array $ids, array $materias): bool => $interessa($materias), 0); // sem cache: são milhares de votações
     }
 

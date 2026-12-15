@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace BoxCidadania\Http;
 
 use BoxCidadania\Auth\ErroValidacao;
+use BoxCidadania\Parlamentares\VotacoesDoDia;
 use BoxCidadania\Pauta\PautaSemana;
 use BoxCidadania\Votacao\VotacaoService;
 
@@ -21,6 +22,7 @@ final class VotacaoController
         private Sessao $sessao,
         private string $prefixo,
         private PautaSemana $pauta,
+        private VotacoesDoDia $votacoesDoDia,
     ) {
     }
 
@@ -38,6 +40,7 @@ final class VotacaoController
         $usuario = $this->paginas->usuarioAtual();
         return $this->paginas->pagina('paginas/inicio', [
             'sessoes' => $this->pauta->sessoes(),
+            'ultimasVotacoes' => $this->votacoesDoDia->resumo(),
             'meusVotos' => $usuario ? $this->votacao->votosDoUsuario((int) $usuario['id']) : [],
         ]);
     }

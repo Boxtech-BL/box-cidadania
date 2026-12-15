@@ -51,6 +51,15 @@ Os textos de termos, privacidade e consentimento são **rascunhos** e precisam d
 
 Os campos das respostas foram escritos a partir da documentação oficial e testados com respostas de exemplo em `tests/fixtures/`. Na primeira execução com as APIs reais, rode o workflow "Coleta agendada" (ou `php cron/coletar.php --forcar`) e confira `coleta_execucoes`: o Senado em especial muda nomes de campo entre serviços, e a leitura aceita mais de um caminho, mas pode precisar de ajuste.
 
+
+### Carga histórica das votações (desde dez/2021)
+
+Para a comparação com a votação real valer também para matérias já votadas, as votações do plenário da Câmara e do Senado desde 01/12/2021 são carregadas uma vez, com o resultado, os votos nominais e (na Câmara) a orientação das bancadas, nas mesmas tabelas da coleta (`proposicoes`, `votacoes_oficiais`, `votos_parlamentares`, `orientacoes_bancadas`).
+
+- **Como rodar**: Actions > Carga histórica > Run workflow. O workflow chama `/tarefas/historico` (mesma `CRON_CHAVE`) várias vezes seguidas; cada chamada grava dias inteiros por cerca de 45 s e o servidor guarda o próximo dia em `carga_historica`. Se parar no meio, rode de novo: continua de onde parou. Com SSH: `php cron/carga_historica.php`.
+- **O que entra**: só votações ligadas a PL, PEC, PLP, MPV, PDL e PLV. A proposição entra encerrada (votação no app fechada) e aparece em "Todas as proposições" ordenada pela data da última votação. Na Câmara a fonte é `/votacoes?idOrgao=180` dia a dia; no Senado, o serviço novo `/dadosabertos/votacao` (o `/plenario/lista/votacao` está marcado como descontinuado).
+- **Parlamentares que saíram do mandato** entram pelos votos com `em_exercicio = falso` e aparecem só nas votações em que votaram. Um voto antigo não troca o partido atual de quem está no mandato; o partido da época fica em `votos_parlamentares.partido`.
+- **Volume estimado**: ~7 mil votações e ~1,5 milhão de votos individuais (Câmara ~420 por votação nominal), algo como 150 a 250 MB com índices. `/tarefas/status` mostra o andamento e o espaço de cada tabela.
 ### O que a etapa 4 entrega (votação e resultados)
 
 - **Só matérias principais**: PL, PEC, PLP, MPV, PDL e PLV (a medida provisória depois de alterada pela Câmara), em `src/Votacao/Materias.php`. Requerimentos, mensagens e outros itens de procedimento não aparecem na pauta pública, na lista nem na votação. Sessão que só tem esses itens mostra "Nenhum projeto para votar nesta sessão".
@@ -77,7 +86,7 @@ public/       index.php (único ponto de entrada), assets, manifest, service wor
 src/          Auth (cadastro, login, consentimento), Coleta (Câmara, Senado, pauta, resultados), Http (rotas, sessão, páginas), Mail, Support, Views
 config/       bootstrap.php (autoload e .env)
 migrations/   SQL numerado; aplicado sozinho no primeiro acesso depois de cada publicação
-cron/         tarefas agendadas (coleta de hora em hora e limpeza diária)
+cron/         tarefas agendadas (coleta de hora em hora, limpeza diária e carga histórica)
 bin/          migrar.php
 tests/        rodar.php, casos/ e fixtures/ (respostas de exemplo das APIs)
 storage/      logs, e-mails em modo log e cache (fora do Git)
@@ -124,7 +133,7 @@ O schema `public` do banco de teste é apagado e recriado a cada execução. Com
    - `MAIL_DRIVER=smtp` e os dados da conta de e-mail da Locaweb (`email-ssl.com.br`, porta 465, SSL).
    O `.env` nunca vai no repositório nem no FTP, e a publicação não o apaga.
 6. **Primeiro acesso.** Abra o endereço: as tabelas e os dados de UFs e municípios são criados sozinhos. Depois de cada publicação, as migrations novas também são aplicadas no primeiro acesso.
-7. **Tarefas agendadas.** Na hospedagem compartilhada da Locaweb o cron do painel só roda das 2h às 3h, então quem chama a coleta de hora em hora (7h às 22h) e a limpeza diária (2h37) é o workflow `.github/workflows/coleta-agendada.yml`, pelos endereços `/tarefas/coletar` e `/tarefas/limpeza`. Gere uma chave com `php -r "echo bin2hex(random_bytes(32));"` e ponha a mesma em dois lugares: `CRON_CHAVE=...` no `.env` do servidor e o secret `CRON_CHAVE` em Settings > Secrets and variables > Actions. Sem a chave no `.env`, esses endereços respondem 404. Para a primeira coleta, rode Actions > Coleta agendada > Run workflow: o log mostra o resultado e as últimas execuções (`/tarefas/status`). O script decide o que rodar em cada hora: pauta e resultados nos dias úteis às 7h, 12h e 18h e de hora em hora das 14h às 22h nos dias com sessão marcada; parlamentares na segunda às 7h. Com SSH, o mesmo pela linha de comando: `php cron/coletar.php --forcar` (opções `--casa=camara|senado` e `--so=pauta|resultados|parlamentares`) e `php cron/limpeza_diaria.php`.
+7. **Tarefas agendadas.** Na hospedagem compartilhada da Locaweb o cron do painel só roda das 2h às 3h, então quem chama a coleta de hora em hora (7h às 22h) e a limpeza diária (2h37) é o workflow `.github/workflows/coleta-agendada.yml`, pelos endereços `/tarefas/coletar` e `/tarefas/limpeza`. Gere uma chave com `php -r "echo bin2hex(random_bytes(32));"` e ponha a mesma em dois lugares: `CRON_CHAVE=...` no `.env` do servidor e o secret `CRON_CHAVE` em Settings > Secrets and variables > Actions. Sem a chave no `.env`, esses endereços respondem 404. Para a primeira coleta, rode Actions > Coleta agendada > Run workflow: o log mostra o resultado e as últimas execuções (`/tarefas/status`). O script decide o que rodar em cada hora: pauta e resultados nos dias úteis às 7h, 12h e 18h e de hora em hora das 14h às 22h nos dias com sessão marcada; parlamentares na segunda às 7h; o cadastro individual dos deputados (nome civil, gabinete, telefone, períodos em exercício) em lotes de 50 por hora até completar, e de novo a cada 7 dias; a presença é recalculada sempre que parlamentares, cadastro ou resultados mudam. Com SSH, o mesmo pela linha de comando: `php cron/coletar.php --forcar` (opções `--casa=camara|senado` e `--so=parlamentares|cadastro|pauta|resultados|presenca`) e `php cron/limpeza_diaria.php`.
 
 Se o site mostrar "Algo deu errado", o detalhe fica em `storage/logs/erros-AAAA-MM.log`, procurando pelo código do erro que aparece na página.
 

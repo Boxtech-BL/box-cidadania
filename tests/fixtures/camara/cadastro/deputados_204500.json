@@ -1,0 +1,5 @@
+{"dados": {"id": 204500, "nomeCivil": "ANA EXEMPLO DA SILVA", "cpf": "00000000000", "dataNascimento": "1980-01-01",
+  "ultimoStatus": {"id": 204500, "nome": "Ana Exemplo", "siglaPartido": "PARTA", "siglaUf": "SP", "idLegislatura": 57,
+    "urlFoto": "https://www.camara.leg.br/internet/deputado/bandep/204500.jpg", "email": null, "data": "2025-03-10",
+    "gabinete": {"nome": "414", "predio": "4", "sala": "414", "andar": "4", "telefone": "3215-5414", "email": "dep.anaexemplo@camara.leg.br"},
+    "situacao": "Exercício", "condicaoEleitoral": "Titular", "descricaoStatus": null}}}

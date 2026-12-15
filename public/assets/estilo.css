@@ -77,3 +77,20 @@ h1 small { display: block; font-size: 14px; margin-top: 4px; }
 .tipos summary { cursor: pointer; font-weight: 600; color: var(--primaria); }
 .tipos .ficha { margin-top: 8px; }
 h2 small { font-weight: 400; font-size: 14px; }
+/* Parlamentares */
+.parlamentares { list-style: none; padding: 0; margin: 0; display: grid; gap: 12px; }
+.parlamentares li { display: flex; gap: 12px; align-items: flex-start; }
+.foto { object-fit: cover; border-radius: 6px; background: var(--borda); flex: none; display: inline-block; }
+.cabecalho-parlamentar { display: flex; gap: 16px; align-items: center; margin-bottom: 12px; }
+.cabecalho-parlamentar h1 { margin: 0; }
+.cabecalho-parlamentar p { margin: 4px 0; }
+.presenca strong { font-size: 1.6rem; margin-right: 8px; }
+.regra { margin: 12px 0; }
+.regra summary { cursor: pointer; font-weight: 600; }
+.foto-48 { width: 48px; height: 64px; }
+.foto-120 { width: 120px; height: 160px; }
+.partidos-dia { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 8px 24px; }
+.partidos-dia h4 { margin: 8px 0 4px; }
+.partidos-dia ol { margin: 0; padding-left: 20px; }
+.lista-faltas { columns: 2 220px; padding-left: 20px; }
+.faltas summary { cursor: pointer; font-weight: 600; }

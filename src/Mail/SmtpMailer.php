@@ -26,12 +26,25 @@ final class SmtpMailer implements Mailer
     ) {
     }
 
+    /**
+     * A porta manda no tipo de criptografia: 465 é SSL direto e 587 é STARTTLS ("tls"). Com a combinação
+     * trocada no .env (ex.: 587 com ssl) a conexão falha na hora com "Unknown error", então corrige aqui.
+     */
+    public static function criptografiaDaPorta(int $porta, string $criptografia): string
+    {
+        return match ($porta) {
+            465 => 'ssl',
+            587 => 'tls',
+            default => $criptografia,
+        };
+    }
+
     public static function doAmbiente(): self
     {
         return new self(
             Env::obrigatorio('MAIL_HOST'),
             Env::int('MAIL_PORT', 465),
-            Env::get('MAIL_ENCRYPTION', 'ssl'),
+            self::criptografiaDaPorta(Env::int('MAIL_PORT', 465), (string) Env::get('MAIL_ENCRYPTION', 'ssl')),
             Env::get('MAIL_USER', ''),
             Env::get('MAIL_PASS', ''),
             Env::obrigatorio('MAIL_FROM'),

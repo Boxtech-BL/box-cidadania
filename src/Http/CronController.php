@@ -23,6 +23,8 @@ use PDO;
  *                                 &inicio=AAAA-MM-DD só na primeira chamada ou com &reiniciar=1 (padrão 2021-12-01)
  *   /tarefas/limpeza              limpeza diária
  *   /tarefas/relatorios           um lote dos relatórios "Acompanhar meu parlamentar" por e-mail (JSON); ?segundos=40 (10 a 120)
+ *   /tarefas/erro?codigo=XXXXXXXX o registro de um erro de storage/logs (e-mails mascarados)
+ *   /tarefas/smtp                 diagnóstico do SMTP passo a passo, sem enviar e-mail (senha nunca aparece)
  *   /tarefas/status               últimas execuções da coleta e contagens (JSON, sem dados pessoais)
  *
  * Sem CRON_CHAVE (ou com menos de 32 caracteres) no .env, os endereços respondem 404.
@@ -48,6 +50,9 @@ final class CronController
             $r->{$metodo}('/tarefas/relatorios', fn (Request $q) => $this->comChave($q, fn () => $this->relatorios($q)));
         }
         $r->get('/tarefas/status', fn (Request $q) => $this->comChave($q, fn () => $this->status()));
+        $r->get('/tarefas/erro', fn (Request $q) => $this->comChave($q, fn () => self::texto(
+            (\BoxCidadania\Support\Log::buscar(strtolower(trim($q->input('codigo')))) ?? 'código não encontrado') . "\n")));
+        $r->get('/tarefas/smtp', fn (Request $q) => $this->comChave($q, fn () => $this->smtp()));
     }
 
     /** @param callable(): Response $acao */
@@ -116,6 +121,22 @@ final class CronController
         ignore_user_abort(true);
         @set_time_limit($segundos + 120);
         return Response::json($this->relatorios->rodar($segundos, \BoxCidadania\Support\Env::int('RELATORIOS_MAX_POR_HORA', 200)));
+    }
+
+    private function smtp(): Response
+    {
+        $driver = \BoxCidadania\Support\Env::get('MAIL_DRIVER', 'log');
+        $linhas = ['MAIL_DRIVER=' . $driver, 'PHP ' . PHP_VERSION . ', openssl ' . (extension_loaded('openssl') ? OPENSSL_VERSION_TEXT : 'AUSENTE')];
+        if ($driver !== 'smtp') {
+            $linhas[] = 'MAIL_DRIVER não é smtp: os e-mails vão para storage/mail e ninguém recebe.';
+        } else {
+            try {
+                $linhas = array_merge($linhas, \BoxCidadania\Mail\SmtpMailer::doAmbiente()->diagnosticar());
+            } catch (\Throwable $e) {
+                $linhas[] = 'configuração incompleta: ' . $e->getMessage();
+            }
+        }
+        return self::texto(\BoxCidadania\Support\Log::mascarar(implode("\n", $linhas)) . "\n");
     }
 
     private function limpeza(): Response

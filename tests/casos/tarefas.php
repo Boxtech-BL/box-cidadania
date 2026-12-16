@@ -66,3 +66,18 @@ Testes::add('tarefas: limpeza pelo endereço', function (PDO $pdo) {
     igual(200, $r->status, $r->corpo);
     afirmar(str_contains($r->corpo, 'limpeza:'), $r->corpo);
 });
+
+Testes::add('tarefas: diagnóstico do SMTP e busca de erro pelo código, com e-mails mascarados', function (PDO $pdo) {
+    $app = appTarefas($pdo, CHAVE_TESTE);
+    $cab = ['x-cron-chave' => CHAVE_TESTE];
+    igual(403, $app->atender(new Request('GET', '/tarefas/smtp'))->status);
+    $r = $app->atender(new Request('GET', '/tarefas/smtp', [], [], '1.1.1.1', $cab));
+    igual(200, $r->status);
+    afirmar(str_contains($r->corpo, 'MAIL_DRIVER=log'), $r->corpo);
+
+    $codigo = \BoxCidadania\Support\Log::erro('teste de busca', new RuntimeException('RCPT recusado para maria.silva@exemplo.com'));
+    $r = $app->atender(new Request('GET', '/tarefas/erro', ['codigo' => $codigo], [], '1.1.1.1', $cab));
+    afirmar(str_contains($r->corpo, "erro {$codigo}: teste de busca"), $r->corpo);
+    afirmar(str_contains($r->corpo, 'm***@exemplo.com') && !str_contains($r->corpo, 'maria.silva'), $r->corpo);
+    afirmar(str_contains($app->atender(new Request('GET', '/tarefas/erro', ['codigo' => '../etc'], [], '1.1.1.1', $cab))->corpo, 'não encontrado'));
+});

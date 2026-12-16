@@ -153,7 +153,7 @@ Testes::add('http: seus parlamentares e página do parlamentar', function (PDO $
 
     $semUf = $app->atender(new Request('GET', '/parlamentares'));
     igual(200, $semUf->status);
-    afirmar(str_contains($semUf->corpo, 'Escolha um estado'));
+    afirmar(str_contains($semUf->corpo, 'Helena Senadora') && str_contains($semUf->corpo, 'Júlia Senadora'), 'sem filtro: todos os estados');
 
     $pe = $app->atender(new Request('GET', '/parlamentares', ['uf' => 'pe']))->corpo;
     afirmar(str_contains($pe, 'Parlamentares de Pernambuco'), 'público, com escolha de estado');
@@ -173,11 +173,83 @@ Testes::add('http: seus parlamentares e página do parlamentar', function (PDO $
     $pagina = $app->atender(new Request('GET', '/parlamentar', ['casa' => 'senado', 'id' => '6001']));
     igual(200, $pagina->status);
     foreach (['Helena Exemplo Senadora', 'Senado Federal', '(61) 3303-6333', 'mailto:sen.helena@senado.leg.br',
-        'foto?casa=senado&amp;id=6001', 'Presença nas votações', 'Nenhuma votação nominal com registro'] as $trecho) {
+        'foto?casa=senado&amp;id=6001', 'Presença nas votações', 'Nenhuma votação nominal com registro', 'o Senado não publica a orientação do Governo'] as $trecho) {
         afirmar(str_contains($pagina->corpo, $trecho), "falta {$trecho}");
     }
     igual(404, $app->atender(new Request('GET', '/parlamentar', ['casa' => 'senado', 'id' => '999']))->status);
     igual(404, $app->atender(new Request('GET', '/parlamentar', ['casa' => 'x', 'id' => '6001']))->status);
+});
+
+Testes::add('lista de parlamentares: filtros, rankings de presença, partidos e voto numa votação', function (PDO $pdo) {
+    $prop = criarProposicao($pdo);
+    $pdo->exec("INSERT INTO parlamentares (id, casa, nome, partido, uf, presenca_votacoes, presenca_presente, presenca_justificadas) VALUES
+        (1, 'camara', 'Ana Alta', 'PA', 'PE', 20, 19, 0), (2, 'camara', 'Bruno Baixo', 'PA', 'SP', 20, 5, 0),
+        (3, 'camara', 'Carla Média', 'PB', 'PE', 20, 12, 0), (4, 'senado', 'Davi Senador', 'PB', 'PE', 20, 18, 2),
+        (5, 'camara', 'Eva Poucas', 'PC', 'PE', 3, 0, 0), (6, 'camara', 'Fábio Faltou', 'PB', 'PE', 20, 10, 0)");
+    $pdo->exec("INSERT INTO parlamentares_exercicios (casa, parlamentar_id, inicio, fim) VALUES
+        ('camara', 1, '2023-02-01', NULL), ('camara', 2, '2023-02-01', NULL), ('camara', 3, '2023-02-01', NULL),
+        ('camara', 5, '2023-02-01', NULL), ('camara', 6, '2023-02-01', NULL)");
+    $stmt = $pdo->prepare("INSERT INTO votacoes_oficiais (casa, id_externo, proposicao_id, data, nominal, votos_sim, votos_nao) VALUES ('camara', 'v1', ?, '2026-12-10 20:00', TRUE, 2, 1) RETURNING id");
+    $stmt->execute([$prop]);
+    $v = (int) $stmt->fetchColumn();
+    $ins = $pdo->prepare('INSERT INTO votos_parlamentares (votacao_id, casa, parlamentar_id, voto, partido) VALUES (?, ?, ?, ?, ?)');
+    $ins->execute([$v, 'camara', 1, 'sim', 'PA']);
+    $ins->execute([$v, 'camara', 2, 'nao', 'PA']);
+    $ins->execute([$v, 'camara', 3, 'sim', 'PX']); // mudou de partido depois: vale o da data do voto
+    $ins->execute([$v, 'camara', 5, 'obstrucao', 'PC']);
+
+    $app = new App($pdo, new Sessao(false), new LogMailer(), relogioEm('2026-12-15 10:00'));
+    $get = fn (array $q) => $app->atender(new Request('GET', '/parlamentares', $q))->corpo;
+    $ordem = function (string $html, array $nomes): void {
+        $pos = array_map(fn ($n) => strpos($html, $n), $nomes);
+        afirmar(!in_array(false, $pos, true) && $pos === array_values(array_unique($pos)) && $pos == (function ($p) { sort($p); return $p; })($pos),
+            'ordem esperada: ' . implode(', ', $nomes));
+    };
+
+    $camara = $get(['casa' => 'camara']);
+    afirmar(str_contains($camara, '<h1>Deputados') && !str_contains($camara, 'Davi Senador'), 'filtro por Casa');
+    $ordem($camara, ['Ana Alta', 'Bruno Baixo', 'Carla Média', 'Eva Poucas', 'Fábio Faltou']);
+
+    $partido = $get(['partido' => 'PB']);
+    afirmar(str_contains($partido, 'Carla Média') && str_contains($partido, 'Davi Senador') && !str_contains($partido, 'Ana Alta'), 'filtro por partido');
+    afirmar(!str_contains($get(['partido' => 'INEXISTENTE']), '<h1>Parlamentares do'), 'partido inválido é ignorado');
+
+    $presentes = $get(['ordem' => 'presentes']);
+    $ordem($presentes, ['Ana Alta', 'Davi Senador', 'Carla Média', 'Fábio Faltou', 'Bruno Baixo']);
+    afirmar(!str_contains($presentes, 'Eva Poucas'), 'menos de ' . \BoxCidadania\Parlamentares\Parlamentares::MINIMO_RANKING . ' votações fica fora do ranking');
+    afirmar(str_contains($presentes, '1º'));
+    $ordem($get(['ordem' => 'ausentes', 'casa' => 'camara', 'uf' => 'PE']), ['Fábio Faltou', 'Carla Média', 'Ana Alta']);
+
+    // Partidos: soma das presenças ÷ soma das votações. PA 24/40 = 60%; PB (3 parlamentares) 40/60 = 66,7%.
+    $partidos = $get(['ver' => 'partidos', 'ordem' => 'presentes']);
+    $ordem($partidos, ['<strong>PB</strong>', '<strong>PA</strong>', '<strong>PC</strong>']);
+    afirmar(str_contains($partidos, '60%'), 'presença do PA');
+    $soCamaraPe = $get(['ver' => 'partidos', 'casa' => 'camara', 'uf' => 'PE', 'ordem' => 'ausentes']);
+    $ordem($soCamaraPe, ['<strong>PC</strong>', '<strong>PB</strong>', '<strong>PA</strong>']);
+    $soPa = $get(['ver' => 'partidos', 'partido' => 'PA']);
+    afirmar(str_contains($soPa, '<strong>PA</strong>') && !str_contains($soPa, '<strong>PB</strong>'), 'pesquisa por partido');
+
+    // Uma votação: voto de cada um; quem estava em exercício e não votou aparece como ausente; o senador fica de fora.
+    $vot = $get(['votacao' => (string) $v]);
+    afirmar(str_contains($vot, '<h1>Como votaram'), 'título da votação');
+    afirmar(!str_contains($vot, 'Davi Senador'), 'só a casa da votação');
+    afirmar(preg_match('/Fábio Faltou.*?voto-ausente/s', $vot) === 1, 'ausente sem registro');
+    afirmar(preg_match('/Bruno Baixo.*?voto-nao/s', $vot) === 1);
+    afirmar(preg_match('/Carla Média<\/a><\/td>\s*<td>PX/s', $vot) === 1, 'partido da data do voto');
+    $ordem($get(['votacao' => (string) $v, 'ordem' => 'ausentes']), ['Fábio Faltou', 'Ana Alta', 'Bruno Baixo']);
+    $sim = $get(['votacao' => (string) $v, 'voto' => 'sim']);
+    afirmar(str_contains($sim, 'Ana Alta') && str_contains($sim, 'Carla Média') && !str_contains($sim, 'Bruno Baixo'), 'filtro pelo voto');
+    $pa = $get(['votacao' => (string) $v, 'partido' => 'PA']);
+    afirmar(str_contains($pa, 'Ana Alta') && !str_contains($pa, 'Carla Média'));
+
+    $f = (new \BoxCidadania\Parlamentares\Parlamentares($pdo))->filtros(['votacao' => (string) $v]);
+    $placar = (new \BoxCidadania\Parlamentares\Parlamentares($pdo))->partidosNaVotacaoPlacar(['ordem' => 'nome'] + $f);
+    $porSigla = array_column($placar, null, 'partido');
+    igual(['sim' => 1, 'nao' => 1, 'ausente' => 0, 'maioria' => null], array_intersect_key($porSigla['PA'], ['sim' => 1, 'nao' => 1, 'ausente' => 0, 'maioria' => 1]), 'PA empatado');
+    igual([1, 1, null], [$porSigla['PB']['parlamentares'], $porSigla['PB']['ausente'], $porSigla['PB']['maioria']], 'PB: só o Fábio, ausente');
+    igual('sim', $porSigla['PX']['maioria']);
+    afirmar(str_contains($get(['votacao' => (string) $v, 'ver' => 'partidos']), 'Maioria'));
+    afirmar(!str_contains($get(['votacao' => '999999']), 'Como votaram'), 'votação inexistente é ignorada');
 });
 
 Testes::add('página inicial: votações do dia anterior, quem faltou e partidos', function (PDO $pdo) {
@@ -306,7 +378,7 @@ Testes::add('página do parlamentar: tudo o que o app tem (períodos, partidos, 
     $pagina = $app->atender(new Request('GET', '/parlamentar', ['casa' => 'camara', 'id' => '70']));
     igual(200, $pagina->status);
     foreach (['José da Silva', 'dep.ze@camara.leg.br', 'Períodos em exercício', '12/04/2024 a hoje', 'PA: de 10/05/2023 a 10/05/2023',
-        'Votou com a maioria do partido', '50% (1 de 2)', 'Seguiu a orientação do Governo', 'Todos os votos', 'PL 1/2024', 'PL 2/2024',
+        '<span class="rotulo">Vota com o partido</span>', '1 de 2 votações', '<span class="rotulo">Vota com o Governo</span>', '1 de 2 orientações', '50% (1 de 2)', 'Todos os votos', 'PL 1/2024', 'PL 2/2024',
         'Entre na sua conta para comparar', 'parlamentar=camara:70', 'entre na sua conta pelo menu'] as $trecho) {
         afirmar(str_contains($pagina->corpo, $trecho), "falta {$trecho}");
     }

@@ -42,6 +42,29 @@ $classeVoto = static fn (string $v): string => ['sim' => 'sim', 'nao' => 'nao', 
 </div>
 <?php if (is_file(__DIR__ . '/_acompanhar.php')) { require __DIR__ . '/_acompanhar.php'; } ?>
 
+<?php
+// Os três números principais, no topo. A regra de cada um está nas seções abaixo.
+$pctAlinhado = static fn (array $x): ?string => $x['total'] > 0 ? VotacaoService::percentual($x['iguais'], $x['total']) : null;
+$destaques = [
+    ['Presença nas votações', $pres['percentual'], $pres['percentual'] !== null ? 'legislatura atual' : $pres['texto'], '#presenca'],
+    ['Vota com o partido', $pctAlinhado($resumo['maioria_partido']),
+        $resumo['maioria_partido']['total'] > 0 ? $resumo['maioria_partido']['iguais'] . ' de ' . $resumo['maioria_partido']['total'] . ' votações' : 'sem votações para comparar', '#como-vota'],
+    ['Vota com o Governo', $p['casa'] === 'camara' ? $pctAlinhado($resumo['orientacao_governo']) : null,
+        $p['casa'] === 'camara'
+            ? ($resumo['orientacao_governo']['total'] > 0 ? $resumo['orientacao_governo']['iguais'] . ' de ' . $resumo['orientacao_governo']['total'] . ' orientações' : 'sem orientações para comparar')
+            : 'o Senado não publica a orientação do Governo', '#como-vota'],
+];
+?>
+<div class="destaques-parlamentar">
+  <?php foreach ($destaques as [$rotulo, $valor, $detalhe, $ancora]): ?>
+    <a class="destaque-numero" href="<?= e($ancora) ?>">
+      <span class="rotulo"><?= e($rotulo) ?></span>
+      <strong><?= $valor !== null ? e($valor) : '-' ?></strong>
+      <span class="nota"><?= e($detalhe) ?></span>
+    </a>
+  <?php endforeach; ?>
+</div>
+
 <nav class="indice" aria-label="Nesta página">
   <a href="#cadastro">Cadastro</a> <a href="#presenca">Presença</a> <a href="#como-vota">Como vota</a>
   <a href="#votos">Todos os votos</a> <a href="#autoria">Autoria</a>
@@ -118,10 +141,12 @@ $classeVoto = static fn (string $v): string => ['sim' => 'sim', 'nao' => 'nao', 
     <?= Grafico::linhas(array_map(static fn ($x) => ['rotulo' => $x[0], 'partes' => [['Igual', $x[1]['iguais'], 'primaria'], ['Diferente', $x[1]['total'] - $x[1]['iguais'], 'ausente']],
         'texto' => $x[1]['total'] > 0 ? VotacaoService::percentual($x[1]['iguais'], $x[1]['total']) : 'sem dados'], $linhasAlinhamento), 'Quanto vota junto', null, [['Votou igual', 'primaria'], ['Votou diferente', 'ausente']]) ?>
     <dl class="ficha">
-      <dt>Votou com a maioria do partido</dt><dd><?= e($taxa($resumo['maioria_partido'])) ?></dd>
+      <dt>Vota com o partido</dt><dd><?= e($taxa($resumo['maioria_partido'])) ?> <span class="nota">votou igual à maioria da bancada do seu partido na votação</span></dd>
       <?php if ($p['casa'] === 'camara'): ?>
-        <dt>Seguiu a orientação do partido</dt><dd><?= e($taxa($resumo['orientacao_partido'])) ?></dd>
-        <dt>Seguiu a orientação do Governo</dt><dd><?= e($taxa($resumo['orientacao_governo'])) ?></dd>
+        <dt>Segue a orientação do partido</dt><dd><?= e($taxa($resumo['orientacao_partido'])) ?> <span class="nota">votou como o líder do partido (ou do bloco/federação) orientou</span></dd>
+        <dt>Vota com o Governo</dt><dd><?= e($taxa($resumo['orientacao_governo'])) ?> <span class="nota">votou como o líder do Governo orientou</span></dd>
+      <?php else: ?>
+        <dt>Vota com o Governo</dt><dd>não disponível <span class="nota">o Senado não publica nos dados abertos a orientação do Governo e dos partidos em cada votação</span></dd>
       <?php endif; ?>
     </dl>
     <p class="nota">Contam só as votações em que deu voto (sim, não, abstenção ou obstrução), pelo partido na data do voto.

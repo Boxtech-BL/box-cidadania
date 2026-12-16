@@ -42,6 +42,9 @@ $propId = (int) ($v['proposicao_id'] ?? $v['id']);
       <?php if ($temPlacar && !empty($resumoSimples)): ?><p class="nota placar">Sim <?= (int) $simV ?> · Não <?= (int) $naoV ?><?= $absV ? ' · Abstenção ' . (int) $absV : '' ?></p><?php endif; ?>
       <?php if (!empty($v['descricao'])): ?><p><?= e((string) $v['descricao']) ?></p><?php elseif (!empty($v['ementa'])): ?><p><?= e((string) $v['ementa']) ?></p><?php endif; ?>
       <?= $extraCorpo ?? '' ?>
+      <?php if ($temPlacar && isset($v['votacao_id']) && empty($semVerVotos) && ($v['nominal'] ?? true) && empty($v['secreta'])): ?>
+        <a class="botao secundario" href="<?= e($url('/parlamentares?votacao=' . (int) $v['votacao_id'])) ?>">Como votou cada parlamentar</a>
+      <?php endif; ?>
       <?php if (empty($semLink)): ?><a class="botao secundario" href="<?= e($url('/proposicao?id=' . $propId)) ?>">Ver a proposição</a><?php endif; ?>
     </div>
   </details>

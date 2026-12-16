@@ -69,7 +69,7 @@ $quando = static fn ($d) => (new DateTimeImmutable((string) $d))->setTimezone(ne
   <?php else: ?>
     <ul class="cartoes" data-cartoes>
       <?php foreach ($votacoes as $v):
-          $v += ['tipo' => $p['tipo'], 'numero' => $p['numero'], 'ano' => $p['ano'], 'proposicao_id' => $p['id']];
+          $v += ['tipo' => $p['tipo'], 'numero' => $p['numero'], 'ano' => $p['ano'], 'proposicao_id' => $p['id'], 'votacao_id' => $v['id']];
           $quandoTexto = $quando($v['data']);
           $extraResumo = null;
           $extraCorpo = null;

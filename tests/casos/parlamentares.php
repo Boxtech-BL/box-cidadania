@@ -173,7 +173,7 @@ Testes::add('http: seus parlamentares e página do parlamentar', function (PDO $
     $pagina = $app->atender(new Request('GET', '/parlamentar', ['casa' => 'senado', 'id' => '6001']));
     igual(200, $pagina->status);
     foreach (['Helena Exemplo Senadora', 'Senado Federal', '(61) 3303-6333', 'mailto:sen.helena@senado.leg.br',
-        'senador6001.jpg', 'Presença nas votações', 'Nenhuma votação nominal com registro'] as $trecho) {
+        'foto?casa=senado&amp;id=6001', 'Presença nas votações', 'Nenhuma votação nominal com registro'] as $trecho) {
         afirmar(str_contains($pagina->corpo, $trecho), "falta {$trecho}");
     }
     igual(404, $app->atender(new Request('GET', '/parlamentar', ['casa' => 'senado', 'id' => '999']))->status);
@@ -319,4 +319,64 @@ Testes::add('página do parlamentar: tudo o que o app tem (períodos, partidos, 
         ->execute([$pseudo = (new \BoxCidadania\Support\Pseudonimo(str_repeat('chave-de-teste-', 4)))->usuario((int) $eleitor['id']), $p1, $pseudo, $p2]);
     $logado = $app->atender(new Request('GET', '/parlamentar', ['casa' => 'camara', 'id' => '70']))->corpo;
     afirmar(str_contains($logado, 'Votaram igual em <strong>100%</strong>'), 'a favor = sim; contra = não');
+});
+
+Testes::add('coleta: a presença é recalculada na mesma rodada em que o cadastro traz os períodos', function (PDO $pdo) {
+    $fonte = new CamaraFonte(new ClienteFixture(['camara/resultados', 'camara/cadastro']));
+    (new ColetorParlamentares($pdo))->coletar($fonte);
+    Presenca::recalcular($pdo, 'camara', new DateTimeImmutable('2026-12-15'));
+    igual(null, $pdo->query("SELECT presenca_votacoes FROM parlamentares WHERE casa = 'camara' AND id = 204500")->fetchColumn(), 'sem períodos ainda');
+
+    // 3h da manhã: nada agendado além do cadastro pendente. Antes, a presença não rodava (closure copiava $mudou).
+    $linhas = [];
+    (new \BoxCidadania\Coleta\ExecucaoColeta($pdo, ['camara' => $fonte], relogioEm('2026-12-16 03:00')))
+        ->rodar(false, null, null, function (string $l) use (&$linhas) { $linhas[] = $l; });
+    afirmar((bool) array_filter($linhas, fn ($l) => str_contains($l, 'camara cadastro:')), implode("\n", $linhas));
+    afirmar((bool) array_filter($linhas, fn ($l) => str_contains($l, 'camara presenca:')), implode("\n", $linhas));
+    igual(0, (int) $pdo->query("SELECT presenca_votacoes FROM parlamentares WHERE casa = 'camara' AND id = 204500")->fetchColumn(), 'calculada (nenhuma votação)');
+
+    // Calculada sem períodos e os períodos chegando depois por outro caminho: pendente de novo.
+    $pdo->exec("UPDATE parlamentares SET presenca_votacoes = NULL WHERE casa = 'camara' AND id = 204500");
+    $linhas = [];
+    (new \BoxCidadania\Coleta\ExecucaoColeta($pdo, ['camara' => new CamaraFonte(new ClienteFixture([]))], relogioEm('2026-12-16 03:00')))
+        ->rodar(false, null, 'presenca', function (string $l) use (&$linhas) { $linhas[] = $l; });
+    afirmar((bool) array_filter($linhas, fn ($l) => str_contains($l, 'camara presenca:')), implode("\n", $linhas));
+});
+
+Testes::add('fotos: servidas pelo app, com cache, validação do conteúdo e desenho neutro quando falta', function (PDO $pdo) {
+    $pasta = sys_get_temp_dir() . '/fotos-teste-' . bin2hex(random_bytes(4));
+    $pdo->exec("INSERT INTO parlamentares (id, casa, nome, foto_url) VALUES
+        (1, 'camara', 'Com foto', 'https://www.camara.leg.br/internet/deputado/bandep/1.jpg'),
+        (2, 'senado', 'Outro site', 'https://exemplo.com/2.jpg'),
+        (3, 'senado', 'Falha', 'https://www.senado.leg.br/senadores/img/fotos-oficiais/senador3.jpg')");
+    $jpeg = "\xFF\xD8\xFF\xE0" . str_repeat('x', 100);
+    $chamadas = [];
+    $baixar = function (string $url) use (&$chamadas, $jpeg) {
+        $chamadas[] = $url;
+        return str_contains($url, 'bandep') ? ['tipo' => 'image/jpeg', 'corpo' => $jpeg] : null;
+    };
+    $fotos = new \BoxCidadania\Parlamentares\FotoParlamentar($pdo, $pasta, $baixar);
+
+    igual(['image/jpeg', $jpeg], array_values(array_slice($fotos->foto('camara', 1), 0, 2)));
+    $fotos->foto('camara', 1);
+    igual(1, count($chamadas), 'segunda vez vem do cache');
+    igual('image/svg+xml', $fotos->foto('senado', 2)['tipo'], 'host fora das casas não é baixado');
+    igual('image/svg+xml', $fotos->foto('senado', 3)['tipo']);
+    $fotos->foto('senado', 3);
+    igual(2, count($chamadas), 'depois de uma falha, espera antes de tentar de novo');
+    igual('image/svg+xml', $fotos->foto('camara', 999)['tipo']);
+
+    igual(null, \BoxCidadania\Parlamentares\FotoParlamentar::validar('<html>bloqueado</html>', 200, 'image/jpeg'), 'HTML disfarçado não passa');
+    igual(null, \BoxCidadania\Parlamentares\FotoParlamentar::validar($jpeg, 403, 'image/jpeg'));
+    igual('image/png', \BoxCidadania\Parlamentares\FotoParlamentar::validar("\x89PNG\r\n", 200, 'text/plain')['tipo']);
+
+    // Página aponta para /foto (mesmo endereço do app, dentro da política de segurança).
+    $app = new App($pdo, new Sessao(false), new LogMailer(), relogioEm('2026-12-16 10:00'));
+    $pagina = $app->atender(new Request('GET', '/parlamentar', ['casa' => 'camara', 'id' => '1']))->corpo;
+    afirmar(str_contains($pagina, 'src="/cidadania/foto?casa=camara&amp;id=1"'), 'img aponta para o app');
+    afirmar(!str_contains($pagina, 'camara.leg.br/internet'), 'nada de link direto para a foto');
+    $r = $app->atender(new Request('GET', '/foto', ['casa' => 'x', 'id' => '1']));
+    igual([200, 'image/svg+xml'], [$r->status, $r->cabecalhos['Content-Type']]);
+    array_map('unlink', glob($pasta . '/*') ?: []);
+    @rmdir($pasta);
 });

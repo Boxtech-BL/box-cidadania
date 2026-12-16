@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace BoxCidadania\Http;
 
+use BoxCidadania\Parlamentares\FotoParlamentar;
 use BoxCidadania\Parlamentares\Parlamentares;
 use BoxCidadania\Parlamentares\PerfilParlamentar;
 use BoxCidadania\Support\Pseudonimo;
@@ -20,6 +21,7 @@ final class ParlamentaresController
         private AuthController $paginas,
         private PerfilParlamentar $perfil,
         private Pseudonimo $pseudonimo,
+        private ?FotoParlamentar $fotos = null,
     ) {
     }
 
@@ -27,6 +29,21 @@ final class ParlamentaresController
     {
         $r->get('/parlamentares', fn (Request $q) => $this->doEstado($q));
         $r->get('/parlamentar', fn (Request $q) => $this->pagina($q));
+        $r->get('/foto', fn (Request $q) => $this->foto($q));
+    }
+
+    /** Foto oficial servida pelo app (ver FotoParlamentar). */
+    private function foto(Request $q): Response
+    {
+        $casa = $q->input('casa');
+        $foto = $this->fotos !== null && isset(Parlamentares::CASAS[$casa])
+            ? $this->fotos->foto($casa, (int) $q->input('id'))
+            : FotoParlamentar::semFoto();
+        return new Response($foto['corpo'], 200, [
+            'Content-Type' => $foto['tipo'],
+            'Cache-Control' => 'public, max-age=' . $foto['cache'],
+            'X-Content-Type-Options' => 'nosniff',
+        ]);
     }
 
     private function doEstado(Request $q): Response

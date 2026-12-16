@@ -19,6 +19,7 @@ use BoxCidadania\Estatisticas\ConsultaEstatisticas;
 use BoxCidadania\Http\CronController;
 use BoxCidadania\Http\EstatisticasController;
 use BoxCidadania\Http\ParlamentaresController;
+use BoxCidadania\Http\TelegramController;
 use BoxCidadania\Http\Request;
 use BoxCidadania\Http\Response;
 use BoxCidadania\Http\Router;
@@ -34,9 +35,11 @@ use BoxCidadania\Votacao\VotacaoService;
 use BoxCidadania\Mail\LogMailer;
 use BoxCidadania\Mail\Mailer;
 use BoxCidadania\Mail\SmtpMailer;
+use BoxCidadania\Support\Cifra;
 use BoxCidadania\Support\Clock;
 use BoxCidadania\Support\Env;
 use BoxCidadania\Support\Pseudonimo;
+use BoxCidadania\Telegram\CanalTelegram;
 use PDO;
 
 require_once __DIR__ . '/Http/funcoes.php';
@@ -55,6 +58,7 @@ final class App
         public readonly Mailer $mailer,
         Clock $relogio = new Clock(),
         ?\Closure $fontesColeta = null,
+        ?\Closure $fabricaTelegram = null,
     ) {
         $urlBase = rtrim(Env::get('APP_URL', 'http://localhost:8000'), '/');
         $this->prefixo = rtrim((string) parse_url($urlBase, PHP_URL_PATH), '/');
@@ -88,8 +92,11 @@ final class App
         (new VotacaoController($this->votacao, $paginas, $sessao, $prefixo, new PautaSemana($pdo, $relogio), new VotacoesDoDia($pdo, $relogio),
             $acompanhamento))->registrar($this->router);
         $envio = new EnvioRelatorios($pdo, $mailer, $acompanhamento, new Relatorio($pdo, $urlBase), $urlBase, $relogio,
-            RAIZ . '/storage/cache/relatorios.lock', new RelatorioProposicoes($pdo, $this->votacao, $urlBase, $relogio));
+            RAIZ . '/storage/cache/relatorios.lock', new RelatorioProposicoes($pdo, $this->votacao, $urlBase, $relogio),
+            $telegram = new CanalTelegram($pdo, Cifra::doAmbiente('telegram'), $relogio, $fabricaTelegram));
         (new AcompanhamentoController($acompanhamento, $envio, $paginas, $sessao, new LimiteTaxa($pdo, $relogio),
+            Pseudonimo::doAmbiente(), $prefixo))->registrar($this->router);
+        (new TelegramController($telegram, $acompanhamento, $envio, $paginas, $sessao, new LimiteTaxa($pdo, $relogio),
             Pseudonimo::doAmbiente(), $prefixo))->registrar($this->router);
         (new CronController($pdo, $fontesColeta ?? self::fontesColeta(...), Env::get('CRON_CHAVE'), $relogio, $envio))->registrar($this->router);
     }

@@ -301,3 +301,13 @@ section.casa .faixa-casa { margin-bottom: 10px; }
 .selo.voto-nao { background: color-mix(in srgb, var(--nao) 16%, transparent); color: var(--nao); }
 .selo.voto-abstencao, .selo.voto-outros { background: var(--painel); border: 1px solid var(--borda); }
 .selo.voto-ausente { background: var(--alerta); }
+/* Telegram: roteiro e configuração */
+.roteiro { counter-reset: passo; list-style: none; padding: 0; margin: 0; display: grid; gap: 14px; }
+.roteiro > li { counter-increment: passo; position: relative; padding: 12px 14px 12px 56px; background: var(--painel); border: 1px solid var(--borda); border-radius: 10px; }
+.roteiro > li::before { content: counter(passo); position: absolute; left: 14px; top: 12px; width: 30px; height: 30px; border-radius: 50%; background: var(--primaria-clara); color: #fff; font-weight: 800; display: grid; place-items: center; }
+.roteiro > li h3 { margin: 2px 0 6px; font-size: 1.05rem; }
+.roteiro > li p { margin: 6px 0; }
+.pagina-telegram code { background: var(--painel); border: 1px solid var(--borda); border-radius: 6px; padding: 1px 5px; font-size: .92em; white-space: nowrap; }
+.pagina-telegram pre { background: var(--painel); border: 1px solid var(--borda); border-radius: 6px; padding: 8px 10px; font-size: .92em; white-space: pre-wrap; word-break: break-all; }
+.roteiro code, .roteiro pre { background: #fff; }
+.dados { list-style: none; padding: 0; display: grid; gap: 4px; }

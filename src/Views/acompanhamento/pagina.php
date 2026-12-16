@@ -144,3 +144,9 @@ $tamanho = 48;
     </ul>
   <?php endif; ?>
 </section>
+
+<section>
+  <h2>Receber pelo Telegram</h2>
+  <p>Prefere o Telegram? Cadastre um bot seu e receba o mesmo relatório por lá, junto com o e-mail ou no lugar dele.
+    <a href="<?= e($url('/acompanhar/telegram')) ?>">Configurar o Telegram</a> · <a href="<?= e($url('/telegram')) ?>">Como criar o bot</a></p>
+</section>

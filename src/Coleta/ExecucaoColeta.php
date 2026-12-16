@@ -107,7 +107,11 @@ final class ExecucaoColeta
                     'cadastro' => [fn () => ColetorCadastro::temPendentes($this->pdo, $casa), fn () => (new ColetorCadastro($this->pdo))->coletar($fonte)],
                     'pauta' => [fn () => $plano['pauta'], fn () => (new ColetorPauta($this->pdo, $this->relogio))->coletar($fonte)],
                     'resultados' => [fn () => $plano['resultados'], fn () => (new ColetorResultados($this->pdo, $this->relogio))->coletar($fonte)],
-                    'presenca' => [fn () => $mudou || $this->presencaPendente($casa), fn () => Presenca::recalcular($this->pdo, $casa, $this->relogio->agora())],
+                    // Closure com referência: uma arrow function copiaria $mudou (false) na criação, e a presença
+                    // nunca seria recalculada depois do cadastro (foi o que deixou deputados sem presença em produção).
+                    'presenca' => [function () use (&$mudou, $casa): bool {
+                        return $mudou || $this->presencaPendente($casa);
+                    }, fn () => Presenca::recalcular($this->pdo, $casa, $this->relogio->agora())],
                 ];
                 foreach ($tarefas as $tipo => [$agendada, $tarefa]) {
                     if ($soTarefa !== null && $soTarefa !== $tipo) {
@@ -179,7 +183,10 @@ final class ExecucaoColeta
 
     private function presencaPendente(string $casa): bool
     {
-        $stmt = $this->pdo->prepare('SELECT EXISTS (SELECT 1 FROM parlamentares WHERE casa = ? AND em_exercicio AND presenca_calculada_em IS NULL)');
+        // Nunca calculada, ou calculada sem os períodos em exercício que o cadastro trouxe depois.
+        $stmt = $this->pdo->prepare('SELECT EXISTS (SELECT 1 FROM parlamentares p WHERE p.casa = ? AND p.em_exercicio
+            AND (p.presenca_calculada_em IS NULL OR (p.presenca_votacoes IS NULL AND EXISTS (
+                SELECT 1 FROM parlamentares_exercicios e WHERE e.casa = p.casa AND e.parlamentar_id = p.id))))');
         $stmt->execute([$casa]);
         return (bool) $stmt->fetchColumn();
     }

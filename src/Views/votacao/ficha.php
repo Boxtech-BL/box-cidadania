@@ -35,6 +35,7 @@ $quando = static fn ($d) => (new DateTimeImmutable((string) $d))->setTimezone(ne
     </dd>
   <?php endif; ?>
 </dl>
+<?php if (is_file(__DIR__ . '/_acompanhar.php')) { require __DIR__ . '/_acompanhar.php'; } ?>
 
 <section class="votar" id="votar">
   <h2>Sua opinião</h2>

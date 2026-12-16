@@ -14,9 +14,9 @@ use PDO;
  * (workflow .github/workflows/relatorios-email.yml), porque a hospedagem limita o tempo de execução
  * e o volume de SMTP.
  *
- * Cada assinatura ativa, de e-mail confirmado e com ao menos um parlamentar, recebe o relatório do
- * último período terminado quando ainda não o recebeu. Relatório diário sem nenhuma votação no dia
- * não é enviado. Um envio que falha é tentado de novo na hora seguinte; depois de 3 falhas seguidas
+ * Cada assinatura ativa, de e-mail confirmado e com ao menos um parlamentar ou proposição, recebe o
+ * relatório do último período terminado quando ainda não o recebeu. Relatório diário sem novidade no dia
+ * (nenhuma votação dos parlamentares e nada nas proposições) não é enviado. Um envio que falha é tentado de novo na hora seguinte; depois de 3 falhas seguidas
  * o período é pulado. Respeita o máximo de e-mails por hora (RELATORIOS_MAX_POR_HORA).
  */
 final class EnvioRelatorios
@@ -31,6 +31,7 @@ final class EnvioRelatorios
         private string $urlBase,
         private Clock $relogio = new Clock(),
         private ?string $arquivoTrava = null,
+        private ?RelatorioProposicoes $proposicoes = null,
     ) {
     }
 
@@ -70,15 +71,15 @@ final class EnvioRelatorios
                 continue;
             }
             $uid = (int) $assinatura['usuario_id'];
-            $itens = $this->relatorio->montar($this->parlamentaresDe($uid), $periodo);
-            if ($periodo->frequencia === 'diaria' && !Relatorio::temAtividade($itens)) {
+            $conteudo = $this->conteudo($assinatura, $periodo);
+            if ($periodo->frequencia === 'diaria' && !$conteudo['novidade']) {
                 $this->registrar($uid, $periodo, 'sem_atividade');
                 $this->concluir($uid, $periodo);
                 $resumo['sem_atividade']++;
                 continue;
             }
             try {
-                $this->enviar($uid, (string) $assinatura['email'], $itens, $periodo);
+                $this->enviar($uid, (string) $assinatura['email'], $conteudo['assunto'], $conteudo['texto']);
                 $this->registrar($uid, $periodo, 'enviado');
                 $this->concluir($uid, $periodo);
                 $resumo['enviados']++;
@@ -104,26 +105,44 @@ final class EnvioRelatorios
 
     /**
      * Relatório do último período terminado para um usuário, sem enviar (página de prévia e envio de teste).
-     * @return array{periodo: Periodo, itens: list<array<string, mixed>>, assunto: string, texto: string}
+     * @return array{periodo: Periodo, itens: list<array<string, mixed>>, proposicoes: list<array<string, mixed>>,
+     *     novidade: bool, assunto: string, texto: string}
      */
     public function previa(int $usuarioId, string $frequencia): array
     {
         $periodo = Periodo::ultimoConcluido($frequencia, $this->relogio->agora());
-        $itens = $this->relatorio->montar($this->parlamentaresDe($usuarioId), $periodo);
-        return [
-            'periodo' => $periodo,
-            'itens' => $itens,
-            'assunto' => Relatorio::assunto($periodo),
-            'texto' => $this->relatorio->texto($itens, $periodo, $this->linkDescadastro($usuarioId)),
-        ];
+        $stmt = $this->pdo->prepare('SELECT id AS usuario_id, uf FROM usuarios WHERE id = ?');
+        $stmt->execute([$usuarioId]);
+        $usuario = $stmt->fetch(PDO::FETCH_ASSOC) ?: ['usuario_id' => $usuarioId, 'uf' => null];
+        return ['periodo' => $periodo] + $this->conteudo($usuario, $periodo);
     }
 
     /** Envia a prévia para o próprio usuário (para conferir como chega), registrada como 'teste'. */
     public function enviarTeste(int $usuarioId, string $email, string $frequencia): void
     {
         $previa = $this->previa($usuarioId, $frequencia);
-        $this->enviar($usuarioId, $email, $previa['itens'], $previa['periodo']);
+        $this->enviar($usuarioId, $email, $previa['assunto'], $previa['texto']);
         $this->registrar($usuarioId, $previa['periodo'], 'teste');
+    }
+
+    /**
+     * Parlamentares e proposições do usuário no período, com o assunto e o texto do e-mail.
+     * @param array<string, mixed> $usuario usuario_id e uf
+     * @return array{itens: list<array<string, mixed>>, proposicoes: list<array<string, mixed>>, novidade: bool, assunto: string, texto: string}
+     */
+    private function conteudo(array $usuario, Periodo $periodo): array
+    {
+        $uid = (int) $usuario['usuario_id'];
+        $itens = $this->relatorio->montar($this->parlamentaresDe($uid), $periodo);
+        $proposicoes = $this->proposicoes?->montar(['id' => $uid, 'uf' => $usuario['uf'] ?? null], $periodo) ?? [];
+        $bloco = $proposicoes !== [] ? $this->proposicoes->linhas($proposicoes, $periodo) : [];
+        return [
+            'itens' => $itens,
+            'proposicoes' => $proposicoes,
+            'novidade' => Relatorio::temAtividade($itens) || RelatorioProposicoes::temNovidade($proposicoes),
+            'assunto' => Relatorio::assunto($periodo, $itens !== [] || $proposicoes === [], $proposicoes !== []),
+            'texto' => $this->relatorio->texto($itens, $periodo, $this->linkDescadastro($uid), $bloco),
+        ];
     }
 
     public function linkDescadastro(int $usuarioId): string
@@ -131,12 +150,11 @@ final class EnvioRelatorios
         return $this->urlBase . '/acompanhar/descadastrar?u=' . $usuarioId . '&t=' . $this->acompanhamento->tokenDescadastro($usuarioId);
     }
 
-    /** @param list<array<string, mixed>> $itens */
-    private function enviar(int $uid, string $email, array $itens, Periodo $periodo): void
+    private function enviar(int $uid, string $email, string $assunto, string $texto): void
     {
         $link = $this->linkDescadastro($uid);
         // Descadastro com um clique pelo próprio programa de e-mail (RFC 8058): Gmail e Outlook mostram o botão.
-        $this->mailer->enviar($email, Relatorio::assunto($periodo), $this->relatorio->texto($itens, $periodo, $link), [
+        $this->mailer->enviar($email, $assunto, $texto, [
             'List-Unsubscribe' => '<' . $link . '>',
             'List-Unsubscribe-Post' => 'List-Unsubscribe=One-Click',
         ]);
@@ -147,10 +165,11 @@ final class EnvioRelatorios
     {
         $agora = $this->relogio->agora();
         $linhas = $this->pdo->query("SELECT a.usuario_id, a.frequencia, a.ultimo_periodo_fim, a.falhas_seguidas,
-                (a.criado_em AT TIME ZONE 'America/Sao_Paulo')::date AS criado_dia, u.email
+                (a.criado_em AT TIME ZONE 'America/Sao_Paulo')::date AS criado_dia, u.email, u.uf
             FROM acompanhamento_assinaturas a JOIN usuarios u ON u.id = a.usuario_id
             WHERE a.pausado_em IS NULL AND u.email_verificado_em IS NOT NULL
-              AND EXISTS (SELECT 1 FROM acompanhamentos x WHERE x.usuario_id = a.usuario_id)
+              AND (EXISTS (SELECT 1 FROM acompanhamentos x WHERE x.usuario_id = a.usuario_id)
+                OR EXISTS (SELECT 1 FROM acompanhamentos_proposicoes y WHERE y.usuario_id = a.usuario_id))
             ORDER BY a.usuario_id")->fetchAll(PDO::FETCH_ASSOC);
         $devidas = [];
         foreach ($linhas as $a) {

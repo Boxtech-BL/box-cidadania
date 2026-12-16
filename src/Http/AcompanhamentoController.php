@@ -10,7 +10,8 @@ use BoxCidadania\Auth\LimiteTaxa;
 use BoxCidadania\Support\Pseudonimo;
 
 /**
- * "Acompanhar meu Deputado ou Senador" (área logada) e o descadastro pelo link do e-mail (sem login).
+ * "Acompanhar meu Deputado ou Senador" e as proposições acompanhadas (área logada) e o descadastro pelo
+ * link do e-mail (sem login).
  */
 final class AcompanhamentoController
 {
@@ -32,7 +33,7 @@ final class AcompanhamentoController
     {
         $r->get('/acompanhar', fn (Request $q) => $this->logado(fn (array $u) => $this->pagina($q, $u)));
         $r->get('/acompanhar/previa', fn (Request $q) => $this->logado(fn (array $u) => $this->previa($q, $u)));
-        foreach (['adicionar', 'remover', 'frequencia', 'pausar', 'retomar', 'enviar-teste'] as $acao) {
+        foreach (['adicionar', 'remover', 'adicionar-proposicao', 'remover-proposicao', 'frequencia', 'pausar', 'retomar', 'enviar-teste'] as $acao) {
             $r->post('/acompanhar/' . $acao, fn (Request $q) => $this->protegido($q, fn (array $u) => $this->acao($acao, $q, $u)));
         }
         // Sem login e sem CSRF: vale o código do link. O POST também atende o botão "cancelar inscrição"
@@ -54,6 +55,7 @@ final class AcompanhamentoController
             'assinatura' => $this->acompanhamento->assinatura($uid),
             'acompanhados' => $acompanhados,
             'chavesAcompanhados' => $chaves,
+            'proposicoes' => $this->acompanhamento->listaProposicoes($uid),
             'busca' => ['nome' => $nome, 'uf' => $uf],
             'opcoes' => $this->acompanhamento->buscarParlamentares($uf, $nome),
         ]);
@@ -70,7 +72,7 @@ final class AcompanhamentoController
         return $this->paginas->pagina('acompanhamento/previa', [
             'previa' => $this->envio->previa((int) $u['id'], $frequencia),
             'frequencia' => $frequencia,
-            'temLista' => $this->acompanhamento->lista((int) $u['id']) !== [],
+            'temLista' => $this->temLista((int) $u['id']),
         ]);
     }
 
@@ -80,9 +82,11 @@ final class AcompanhamentoController
         $uid = (int) $u['id'];
         $casa = $q->input('casa');
         $id = (int) $q->input('id');
-        $voltar = $q->input('voltar') === 'parlamentar' && in_array($casa, ['camara', 'senado'], true)
-            ? '/parlamentar?casa=' . $casa . '&id=' . $id
-            : '/acompanhar';
+        $voltar = match (true) {
+            $q->input('voltar') === 'parlamentar' && in_array($casa, ['camara', 'senado'], true) => '/parlamentar?casa=' . $casa . '&id=' . $id,
+            $q->input('voltar') === 'proposicao' && $id > 0 => '/proposicao?id=' . $id,
+            default => '/acompanhar',
+        };
         try {
             switch ($acao) {
                 case 'adicionar':
@@ -94,6 +98,16 @@ final class AcompanhamentoController
                 case 'remover':
                     $this->acompanhamento->remover($uid, $casa, $id);
                     $this->sessao->aviso('Parlamentar removido do seu relatório.');
+                    break;
+                case 'adicionar-proposicao':
+                    $this->acompanhamento->adicionarProposicao($uid, $id);
+                    $this->sessao->aviso($u['email_verificado_em'] === null
+                        ? 'Proposição incluída. Confirme o seu e-mail para começar a receber os relatórios.'
+                        : 'Proposição incluída no seu relatório por e-mail.');
+                    break;
+                case 'remover-proposicao':
+                    $this->acompanhamento->removerProposicao($uid, $id);
+                    $this->sessao->aviso('Proposição removida do seu relatório.');
                     break;
                 case 'frequencia':
                     $this->acompanhamento->definirFrequencia($uid, $q->input('frequencia'));
@@ -124,8 +138,8 @@ final class AcompanhamentoController
         $assinatura = $this->acompanhamento->assinatura($uid);
         if ($u['email_verificado_em'] === null) {
             $this->sessao->aviso('Confirme o seu e-mail antes de receber relatórios.');
-        } elseif ($this->acompanhamento->lista($uid) === []) {
-            $this->sessao->aviso('Escolha ao menos um parlamentar antes.');
+        } elseif (!$this->temLista($uid)) {
+            $this->sessao->aviso('Escolha ao menos um parlamentar ou uma proposição antes.');
         } elseif ($this->limite->excedeu('relatorio_teste', $chave, self::MAX_TESTES_DIA, 86400)) {
             $this->sessao->aviso('Você já pediu ' . self::MAX_TESTES_DIA . ' envios de teste hoje. Tente amanhã.');
         } else {
@@ -139,6 +153,11 @@ final class AcompanhamentoController
             }
         }
         return $this->ir('/acompanhar/previa');
+    }
+
+    private function temLista(int $uid): bool
+    {
+        return $this->acompanhamento->lista($uid) !== [] || $this->acompanhamento->listaProposicoes($uid) !== [];
     }
 
     private function paginaDescadastro(Request $q): Response

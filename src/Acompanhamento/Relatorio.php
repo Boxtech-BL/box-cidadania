@@ -128,24 +128,36 @@ final class Relatorio
         return false;
     }
 
-    public static function assunto(Periodo $periodo): string
+    public static function assunto(Periodo $periodo, bool $parlamentares = true, bool $proposicoes = false): string
     {
-        return 'Seus parlamentares: relatório ' . Periodo::FREQUENCIAS[$periodo->frequencia] . ' (' . $periodo->descricao() . ')';
+        $quem = match (true) {
+            $parlamentares && $proposicoes => 'Seus parlamentares e proposições',
+            $proposicoes => 'Proposições que você acompanha',
+            default => 'Seus parlamentares',
+        };
+        return $quem . ': relatório ' . Periodo::FREQUENCIAS[$periodo->frequencia] . ' (' . $periodo->descricao() . ')';
     }
 
     /**
      * Texto do e-mail (texto puro, que todo programa de e-mail mostra bem).
-     * @param list<array<string, mixed>> $itens
+     * @param list<array<string, mixed>> $itens parlamentares (pode ser vazio quando só há proposições)
+     * @param list<string> $blocoProposicoes linhas de RelatorioProposicoes::linhas(), postas depois dos parlamentares
      */
-    public function texto(array $itens, Periodo $periodo, string $linkDescadastro): string
+    public function texto(array $itens, Periodo $periodo, string $linkDescadastro, array $blocoProposicoes = []): string
     {
         $data = static fn ($d) => (new \DateTimeImmutable((string) $d))->setTimezone(new \DateTimeZone(date_default_timezone_get()))->format('d/m');
         $linha = str_repeat('=', 60);
         $t = [];
         $t[] = 'Box Cidadania - relatório ' . Periodo::FREQUENCIAS[$periodo->frequencia] . ' - ' . $periodo->descricao();
-        $t[] = '';
-        $t[] = 'Como votaram os parlamentares que você acompanha, nas votações nominais do plenário'
-            . ($periodo->frequencia === 'diaria' ? ' do dia.' : ' do período.');
+        if ($itens !== []) {
+            $t[] = '';
+            $t[] = 'Como votaram os parlamentares que você acompanha, nas votações nominais do plenário'
+                . ($periodo->frequencia === 'diaria' ? ' do dia.' : ' do período.');
+        }
+        if ($blocoProposicoes !== []) {
+            $t[] = '';
+            $t[] = 'O que aconteceu com as proposições que você acompanha: pauta, votações, tramitação e a consulta do app.';
+        }
         foreach ($itens as $item) {
             $p = $item['parlamentar'];
             $cargo = $p['casa'] === 'senado' ? 'Senador(a)' : 'Deputado(a) federal';
@@ -202,14 +214,23 @@ final class Relatorio
             }
             $t[] = 'Página do parlamentar: ' . $this->urlBase . '/parlamentar?casa=' . $p['casa'] . '&id=' . (int) $p['id'];
         }
+        foreach ($blocoProposicoes as $l) {
+            $t[] = $l;
+        }
         $t[] = '';
         $t[] = $linha;
-        $t[] = 'Fonte: dados abertos da Câmara dos Deputados e do Senado Federal. Contam só as votações nominais do'
-            . ' plenário sobre PL, PEC, PLP, MPV, PDL e PLV; votações simbólicas e secretas não têm registro individual.'
-            . ' "Ausente" é quem estava em exercício e não tem registro na votação.';
+        if ($itens !== []) {
+            $t[] = 'Fonte: dados abertos da Câmara dos Deputados e do Senado Federal. Contam só as votações nominais do'
+                . ' plenário sobre PL, PEC, PLP, MPV, PDL e PLV; votações simbólicas e secretas não têm registro individual.'
+                . ' "Ausente" é quem estava em exercício e não tem registro na votação.';
+        } else {
+            $t[] = 'Fonte: dados abertos da Câmara dos Deputados e do Senado Federal. A consulta do app é informal, sem valor oficial.';
+        }
         $t[] = '';
-        $t[] = 'Você recebe este e-mail porque escolheu acompanhar estes parlamentares no Box Cidadania.';
-        $t[] = 'Mudar a frequência ou os parlamentares: ' . $this->urlBase . '/acompanhar';
+        $t[] = 'Você recebe este e-mail porque escolheu acompanhar '
+            . ($itens !== [] && $blocoProposicoes !== [] ? 'estes parlamentares e proposições' : ($itens !== [] ? 'estes parlamentares' : 'estas proposições'))
+            . ' no Box Cidadania.';
+        $t[] = 'Mudar a frequência, os parlamentares ou as proposições: ' . $this->urlBase . '/acompanhar';
         $t[] = 'Pausar ou descadastrar: ' . $linkDescadastro;
         return implode("\n", $t) . "\n";
     }

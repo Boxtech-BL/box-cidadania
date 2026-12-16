@@ -95,6 +95,8 @@ $filtrado = array_filter(['de' => $filtros['de'], 'ate' => $filtros['ate'], 'cas
       <?php foreach (C::VOTOS as $v => $n): ?><option value="<?= e($v) ?>" <?= $filtros['voto'] === $v ? 'selected' : '' ?>><?= e($n) ?></option><?php endforeach; ?>
     </select>
   </label>
+  <label class="marcar"><input type="checkbox" name="todas" value="1" <?= $filtros['todas'] === '1' ? 'checked' : '' ?>>
+    Incluir requerimentos, destaques e emendas nos rankings</label>
   <button type="submit" class="botao">Filtrar</button>
 </form>
 <p class="nota">O filtro de voto vale para o deputado ou senador escolhido. Sem ele, vale para a maioria do partido escolhido.
@@ -175,7 +177,7 @@ $filtrado = array_filter(['de' => $filtros['de'], 'ate' => $filtros['ate'], 'cas
 <section>
   <h2>Votações mais disputadas</h2>
   <p class="nota">As de menor diferença entre os votos Sim e Não, em proporção dos dois somados. Exemplo: 250 × 240 é uma diferença de 2%.
-    Só entram votações com pelo menos <?= C::MINIMO_DISPUTA ?> votos Sim ou Não.</p>
+    Só entram votações com pelo menos <?= C::MINIMO_DISPUTA ?> votos Sim ou Não<?= $filtros['todas'] === '1' ? '' : ', e só as do texto (projeto, PEC, substitutivo, MP, redação final), sem requerimentos, destaques e emendas' ?>.</p>
   <?php if ($disputadas === []): ?>
     <p class="vazio">Nenhuma votação com placar nesses filtros.</p>
   <?php else: ?>
@@ -191,7 +193,7 @@ $filtrado = array_filter(['de' => $filtros['de'], 'ate' => $filtros['ate'], 'cas
 <section>
   <h2>Votações com mais votos</h2>
   <p class="nota">As de maior participação: mais votos registrados (Sim, Não, abstenção, obstrução e outros). Câmara e Senado aparecem
-    separados porque a Câmara tem 513 cadeiras e o Senado 81.</p>
+    separados porque a Câmara tem 513 cadeiras e o Senado 81.<?= $filtros['todas'] === '1' ? '' : ' Só as votações do texto da proposição.' ?></p>
   <?php foreach ($participacao as $casa => $listaCasa): ?>
     <h3><?= e($nomesCasa[$casa]) ?></h3>
     <?php if ($listaCasa === []): ?>
@@ -293,6 +295,7 @@ $vetosNomes = \BoxCidadania\Tramitacao\Desfecho::VETOS + ['pendente' => 'Ainda n
 
   <h3>Paradas há mais tempo</h3>
   <p class="nota">Em tramitação na própria Casa, contadas do último andamento registrado (despacho, parecer, mudança de comissão) até hoje.
+    As apensadas a outra proposição (tramitando em conjunto) seguem a principal e ficam de fora.
     As que seguiram para a outra Casa, para a sanção ou para a análise de veto ficam de fora.</p>
   <?php if ($paradas === []): ?>
     <p class="vazio">Nenhuma proposição em tramitação com data de andamento.</p>
@@ -306,8 +309,7 @@ $vetosNomes = \BoxCidadania\Tramitacao\Desfecho::VETOS + ['pendente' => 'Ainda n
   <?php endif; ?>
 
   <h3>Aprovadas mais rápido</h3>
-  <p class="nota">Dias entre a apresentação na Casa e a primeira aprovação do texto no plenário dessa Casa. No Senado, para projetos que vieram
-    da Câmara, conta a chegada ao Senado. O tempo de elaboração antes da apresentação não aparece em nenhuma fonte oficial.</p>
+  <p class="nota">Dias entre a apresentação na Casa de origem e a primeira aprovação do texto num plenário. Cada projeto aparece uma vez. O tempo de elaboração antes da apresentação não aparece em nenhuma fonte oficial.</p>
   <?php if ($rapidas === []): ?>
     <p class="vazio">Nenhuma aprovação com as duas datas nesses filtros.</p>
   <?php else: ?>

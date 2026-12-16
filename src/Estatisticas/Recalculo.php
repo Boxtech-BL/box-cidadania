@@ -15,6 +15,16 @@ use PDO;
  */
 final class Recalculo
 {
+    /**
+     * A votação é do texto da proposição (projeto, PEC, substitutivo, redação final, MP), e não de requerimento,
+     * destaque ou emenda: a descrição começa com "Aprovado o Projeto...", "Rejeitada a Proposta de Emenda...",
+     * "Votação nominal do Projeto..." etc. Expressão sobre a coluna descricao.
+     */
+    public const TEXTO_PRINCIPAL_SQL = "COALESCE(descricao, '') ~* '^\\s*(aprovad[oa]s?|rejeitad[oa]s?|mantid[oa]s?|vota..o nominal(?: d[oa]s?)?),?\\s+(em (primeiro|segundo|1.|2.) turno,?\\s+)?((o|a|os|as|do|da|dos|das)\\s+)?(projeto|proposta de emenda|substitutivo|medida provis|reda..o final|texto|subemenda substitutiva global|emenda aglutinativa substitutiva global|(pec|pl|plp|pdl|mpv|plv)\\s)'";
+
+    /** Grafias de "sem partido" nas fontes. */
+    private const SEM_PARTIDO = ['S.PART.', 'S/PARTIDO', 'SEM REGISTRO', 'SEM PARTIDO', 'S/ PARTIDO', 'S. PART.'];
+
     public function __construct(private PDO $pdo)
     {
     }
@@ -25,8 +35,8 @@ final class Recalculo
         $inicio = hrtime(true);
         // Partido da época do voto, quando a coleta já o guarda; senão o partido atual do parlamentar.
         $partido = $this->temColuna('votos_parlamentares', 'partido')
-            ? "COALESCE(NULLIF(vp.partido, ''), pa.partido, 'Sem partido')"
-            : "COALESCE(pa.partido, 'Sem partido')";
+            ? "COALESCE(NULLIF(vp.partido, ''), pa.partido, 'SEM PARTIDO')"
+            : "COALESCE(pa.partido, 'SEM PARTIDO')";
         $tipos = Materias::sql('p.tipo');
 
         $contagem = ['votacoes' => 0, 'partidos' => 0, 'proposicoes' => 0];
@@ -39,13 +49,14 @@ final class Recalculo
 
             $contagem['votacoes'] = (int) $this->pdo->exec("INSERT INTO estat_votacoes
                     (votacao_id, casa, data, dia, proposicao_id, tipo, numero, ano, ementa, descricao, resultado, nominal, secreta,
-                     sim, nao, abstencao, outros, total_votos, margem, margem_pct)
+                     sim, nao, abstencao, outros, total_votos, margem, margem_pct, texto_principal)
                 SELECT v.id, v.casa, v.data, (v.data AT TIME ZONE 'America/Sao_Paulo')::date, p.id, upper(p.tipo), p.numero, p.ano,
                        p.ementa, v.descricao, v.resultado, v.nominal, v.secreta,
                        c.sim, c.nao, c.abstencao, c.outros,
                        c.sim + c.nao + COALESCE(c.abstencao, 0) + COALESCE(c.outros, 0),
                        abs(c.sim - c.nao),
-                       CASE WHEN c.sim + c.nao > 0 THEN round(100.0 * abs(c.sim - c.nao) / (c.sim + c.nao), 2) END
+                       CASE WHEN c.sim + c.nao > 0 THEN round(100.0 * abs(c.sim - c.nao) / (c.sim + c.nao), 2) END,
+                       " . str_replace('descricao', 'v.descricao', self::TEXTO_PRINCIPAL_SQL) . "
                 FROM votacoes_oficiais v
                 JOIN proposicoes p ON p.id = v.proposicao_id
                 LEFT JOIN LATERAL (
@@ -75,7 +86,8 @@ final class Recalculo
                          WHEN t.outros > greatest(t.sim, t.nao, t.abstencao) THEN 'outros'
                        END
                 FROM (
-                    SELECT vp.votacao_id, upper({$partido}) AS partido,
+                    SELECT vp.votacao_id, CASE WHEN upper({$partido}) IN ('" . implode("', '", self::SEM_PARTIDO) . "') THEN 'SEM PARTIDO'
+                           ELSE upper({$partido}) END AS partido,
                            count(*) FILTER (WHERE vp.voto = 'sim')::int AS sim,
                            count(*) FILTER (WHERE vp.voto = 'nao')::int AS nao,
                            count(*) FILTER (WHERE vp.voto = 'abstencao')::int AS abstencao,
@@ -125,12 +137,14 @@ final class Recalculo
                 (proposicao_id, casa, tipo, numero, ano, ementa, data_apresentacao, ultima_movimentacao_em, dias_parada,
                  situacao_tramitacao, em_tramitacao, primeira_aprovacao, dias_ate_aprovacao, qtd_emendas, desfecho, norma_gerada,
                  veto_total, veto_deliberacao, veto_data)
-            SELECT p.id, p.casa, upper(p.tipo), p.numero, p.ano, p.ementa, p.data_apresentacao, p.ultima_movimentacao_em,
+            SELECT p.id, p.casa, upper(p.tipo), p.numero, p.ano, p.ementa, ori.data, p.ultima_movimentacao_em,
+                   -- Apensada (Tramitando em Conjunto) segue a principal: não conta como parada.
                    CASE WHEN p.em_tramitacao AND NOT p.fora_da_casa AND p.ultima_movimentacao_em IS NOT NULL
+                        AND COALESCE(p.situacao_tramitacao, '') !~* '(tramitando em conjunto|apensad)'
                         THEN greatest(0, current_date - (p.ultima_movimentacao_em AT TIME ZONE 'America/Sao_Paulo')::date) END,
                    p.situacao_tramitacao, p.em_tramitacao,
                    ap.dia,
-                   CASE WHEN ap.dia >= p.data_apresentacao THEN ap.dia - p.data_apresentacao END,
+                   CASE WHEN ap.dia >= ori.data THEN ap.dia - ori.data END,
                    p.qtd_emendas,
                    COALESCE(p.desfecho, CASE WHEN ve.total THEN 'vetada_total' WHEN ve.id IS NOT NULL THEN 'sancionada_veto_parcial' END),
                    p.norma_gerada, ve.total, ve.deliberacao, COALESCE(ve.data_deliberacao, ve.data_apresentacao)
@@ -138,11 +152,15 @@ final class Recalculo
             CROSS JOIN LATERAL (
                 SELECT COALESCE(p.aprovacao_plenario_em, (
                     SELECT min(ev.dia) FROM estat_votacoes ev
-                    WHERE ev.proposicao_id = p.id AND ev.resultado = 'aprovada'
-                      AND ev.descricao ~* '(projeto|proposta|substitutivo|medida provis|reda..o final|parecer|emenda aglutinativa|texto)'
-                      AND ev.descricao !~* '(requerimento|destaque|urg.ncia|adiamento|retirada|encerramento|prefer.ncia)'
+                    WHERE ev.proposicao_id = p.id AND ev.resultado = 'aprovada' AND ev.texto_principal
                 )) AS dia
             ) ap
+            -- Apresentação na Casa de origem: o mesmo projeto (tipo, número e ano) pode estar nas duas Casas, e no
+            -- Senado a data de um projeto vindo da Câmara é a da chegada.
+            CROSS JOIN LATERAL (
+                SELECT COALESCE(min(o.data_apresentacao), p.data_apresentacao) AS data FROM proposicoes o
+                WHERE upper(o.tipo) = upper(p.tipo) AND o.numero = p.numero AND o.ano = p.ano
+            ) ori
             LEFT JOIN LATERAL (
                 SELECT v.* FROM vetos v WHERE v.alvo_tipo = upper(p.tipo) AND v.alvo_numero = p.numero AND v.alvo_ano = p.ano
                 ORDER BY v.data_apresentacao DESC NULLS LAST LIMIT 1

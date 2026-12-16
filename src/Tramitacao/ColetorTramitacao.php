@@ -21,7 +21,7 @@ use PDO;
 final class ColetorTramitacao
 {
     public const LOTE = 300;
-    public const SEGUNDOS = 120;
+    public const SEGUNDOS = 45;
     public const VALIDADE_ABERTA_DIAS = 1;
     public const VALIDADE_FINAL_DIAS = 30;
     public const ANOS_DE_VETOS = 6;

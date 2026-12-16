@@ -104,6 +104,15 @@ final class Recalculo
         return (bool) $stmt->fetchColumn();
     }
 
+    /** Só a tabela estat_proposicoes, depois de uma rodada de tramitação. */
+    public function recalcularProposicoes(): int
+    {
+        return Transacao::executar($this->pdo, function (): int {
+            $this->pdo->exec('DELETE FROM estat_proposicoes');
+            return $this->proposicoes();
+        });
+    }
+
     /**
      * Uma linha por proposição principal com os números de tramitação. A data de aprovação no plenário vem da fonte
      * quando ela informa (Senado); senão, da primeira votação aprovada do texto (projeto, substitutivo, PEC, redação

@@ -13,6 +13,20 @@ final class RegistroColeta
     {
     }
 
+    /** Uma execução sem fim depois disso foi encerrada pelo servidor (tempo limite do PHP ou do proxy da Locaweb). */
+    public const ABANDONADA_MINUTOS = 15;
+
+    /**
+     * Marca como falha as execuções que começaram há mais de ABANDONADA_MINUTOS e nunca terminaram:
+     * o PHP foi encerrado no meio (tempo limite), sem chance de gravar o fim.
+     */
+    public function fecharAbandonadas(): int
+    {
+        return (int) $this->pdo->exec("UPDATE coleta_execucoes SET terminada_em = now(), sucesso = FALSE,
+                erro = 'Interrompida: o servidor encerrou a execução antes do fim (provável tempo limite).'
+            WHERE terminada_em IS NULL AND iniciada_em < now() - interval '" . self::ABANDONADA_MINUTOS . " minutes'");
+    }
+
     /**
      * @param callable(): array<string, mixed> $tarefa devolve o resumo
      * @return array<string, mixed>

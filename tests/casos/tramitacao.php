@@ -183,3 +183,31 @@ Testes::add('tramitação: coletor grava, liga vetos e a página mostra os ranki
     afirmar(str_contains($pagina, 'VET 2/2024') && str_contains($pagina, 'Veto derrubado'));
     afirmar(!str_contains($pagina, 'Em preparação'));
 });
+
+Testes::add('tramitação: execução abandonada vira falha e a tramitação só usa o tempo que sobra', function (PDO $pdo) {
+    $pdo->exec("INSERT INTO coleta_execucoes (casa, tipo, iniciada_em) VALUES ('senado', 'tramitacao', now() - interval '1 hour'),
+        ('camara', 'pauta', now() - interval '1 minute')");
+    igual(1, (new \BoxCidadania\Coleta\RegistroColeta($pdo))->fecharAbandonadas());
+    igual([false, false], $pdo->query("SELECT sucesso, terminada_em IS NULL FROM coleta_execucoes WHERE tipo = 'tramitacao'")->fetch(PDO::FETCH_NUM));
+    afirmar((bool) $pdo->query("SELECT terminada_em IS NULL FROM coleta_execucoes WHERE tipo = 'pauta'")->fetchColumn(), 'a recente continua aberta');
+
+    [$camara] = fontesTramitacao();
+    proposicaoTram($pdo, 'camara', 501, 'PL', 10, 2022);
+    $linhas = [];
+    $saida = static function (string $l) use (&$linhas): void {
+        $linhas[] = $l;
+    };
+    // Sem tempo na chamada: não roda e avisa.
+    (new \BoxCidadania\Coleta\ExecucaoColeta($pdo, ['camara' => $camara], relogioEm('2026-12-15 03:00'), null, 20, 45))
+        ->rodar(false, null, 'tramitacao', $saida);
+    afirmar(str_contains(implode("\n", $linhas), 'sem tempo nesta chamada'), implode("\n", $linhas));
+    afirmar(ColetorTramitacao::temPendentes($pdo, 'camara'));
+
+    // Com tempo: roda e recalcula estat_proposicoes.
+    $linhas = [];
+    (new \BoxCidadania\Coleta\ExecucaoColeta($pdo, ['camara' => $camara], relogioEm('2026-12-15 03:00'), null, 140, 45))
+        ->rodar(false, null, 'tramitacao', $saida);
+    $texto = implode("\n", $linhas);
+    afirmar(str_contains($texto, 'camara tramitacao: {') && str_contains($texto, 'estatisticas: {"proposicoes":1}'), $texto);
+    afirmar(!ColetorTramitacao::temPendentes($pdo, 'camara'));
+});

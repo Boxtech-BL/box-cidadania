@@ -25,10 +25,11 @@ $propId = (int) ($v['proposicao_id'] ?? $v['id']);
         <strong><?= e(PautaSemana::identificacao($v)) ?></strong>
         <?php if ($rotuloRes): ?><span class="selo <?= e($resultadoV) ?>"><?= e($rotuloRes) ?></span><?php endif; ?>
         <?php if (!empty($quandoTexto)): ?><span class="nota"><?= e($quandoTexto) ?></span><?php endif; ?>
-        <?php if ($temPlacar): ?><span class="nota placar">Sim <?= (int) $simV ?> · Não <?= (int) $naoV ?><?= $absV ? ' · Abstenção ' . (int) $absV : '' ?></span><?php endif; ?>
+        <?php if ($temPlacar && empty($resumoSimples)): ?><span class="nota placar">Sim <?= (int) $simV ?> · Não <?= (int) $naoV ?><?= $absV ? ' · Abstenção ' . (int) $absV : '' ?></span><?php endif; ?>
         <?= $extraResumo ?? '' ?>
       </span>
-      <?php if ($temPlacar): ?>
+      <?php if (!empty($resumoSimples)): ?>
+      <?php elseif ($temPlacar): ?>
         <?= Grafico::barra($partesV, 'Placar', false) ?>
       <?php elseif (!empty($v['secreta'])): ?>
         <span class="cartao-sub">votação secreta</span>
@@ -38,6 +39,7 @@ $propId = (int) ($v['proposicao_id'] ?? $v['id']);
     </summary>
     <div class="cartao-corpo">
       <?php if ($temPlacar): ?><?= Grafico::barra($partesV, 'Placar', true, 'grossa') ?><?php endif; ?>
+      <?php if ($temPlacar && !empty($resumoSimples)): ?><p class="nota placar">Sim <?= (int) $simV ?> · Não <?= (int) $naoV ?><?= $absV ? ' · Abstenção ' . (int) $absV : '' ?></p><?php endif; ?>
       <?php if (!empty($v['descricao'])): ?><p><?= e((string) $v['descricao']) ?></p><?php elseif (!empty($v['ementa'])): ?><p><?= e((string) $v['ementa']) ?></p><?php endif; ?>
       <?= $extraCorpo ?? '' ?>
       <?php if (empty($semLink)): ?><a class="botao secundario" href="<?= e($url('/proposicao?id=' . $propId)) ?>">Ver a proposição</a><?php endif; ?>

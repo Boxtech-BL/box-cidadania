@@ -11,7 +11,7 @@
       </form>
       <a href="<?= e($url('/acompanhar')) ?>" class="nota">ver quem você acompanha</a>
     <?php else: ?>
-      <a href="<?= e($url('/entrar')) ?>" class="botao secundario">Entre para acompanhar por e-mail</a>
+      <p class="nota">Para receber um relatório por e-mail sobre este parlamentar, entre na sua conta pelo menu no alto da página.</p>
     <?php endif; ?>
   </div>
 <?php endif; ?>

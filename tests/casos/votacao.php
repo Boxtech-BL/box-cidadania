@@ -170,7 +170,7 @@ Testes::add('http: ficha pública sem resultado; quem entrou vota, muda e vê a 
 
     $anonima = $app->atender(new Request('GET', '/proposicao', ['id' => (string) $id]));
     igual(200, $anonima->status);
-    afirmar(str_contains($anonima->corpo, 'Entre para votar'));
+    afirmar(str_contains($anonima->corpo, 'Para votar, entre na sua conta'));
     afirmar(str_contains($anonima->corpo, 'Sim 300 · Não 100'), 'votação real é pública');
     afirmar(str_contains($anonima->corpo, 'Entre na sua conta para ver o resultado da consulta'));
     afirmar(!str_contains($anonima->corpo, 'Seus parlamentares'), 'comparação só para quem entrou');

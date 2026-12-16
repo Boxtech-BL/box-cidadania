@@ -1,6 +1,7 @@
 <?php
 use BoxCidadania\Auth\AuthService;
 use BoxCidadania\Pauta\PautaSemana;
+use BoxCidadania\Support\Grafico;
 use BoxCidadania\Votacao\Materias;
 use BoxCidadania\Votacao\VotacaoService;
 
@@ -41,7 +42,7 @@ $quando = static fn ($d) => (new DateTimeImmutable((string) $d))->setTimezone(ne
     <p>A votação no app está encerrada: a sessão já começou ou a proposição saiu da pauta. Se ela voltar à pauta, a votação reabre.</p>
     <?php if ($meuVoto): ?><p>Seu voto: <strong><?= e($opcoes[$meuVoto]) ?></strong>.</p><?php endif; ?>
   <?php elseif (!$usuario): ?>
-    <p><a class="botao" href="<?= e($url('/entrar')) ?>">Entre para votar</a> <a href="<?= e($url('/cadastro')) ?>">ou crie uma conta</a></p>
+    <p>Para votar, entre na sua conta ou crie uma pelo menu no alto da página. É rápido e não pedimos CPF nem endereço.</p>
   <?php elseif (!AuthService::podeVotar($usuario)): ?>
     <p>Para votar, falta
       <?php if ($usuario['email_verificado_em'] === null): ?>confirmar o seu e-mail<?php endif; ?>
@@ -66,18 +67,15 @@ $quando = static fn ($d) => (new DateTimeImmutable((string) $d))->setTimezone(ne
   <?php if ($votacoes === []): ?>
     <p class="vazio">Ainda não há votação registrada no plenário.</p>
   <?php else: ?>
-    <ul class="pauta">
-      <?php foreach ($votacoes as $v): ?>
-        <li>
-          <strong><?= e($resultados[$v['resultado']] ?? ($v['resultado'] ? ucfirst((string) $v['resultado']) : 'Resultado não informado')) ?></strong>
-          <span class="nota"><?= e($quando($v['data'])) ?></span>
-          <?php if ($v['nominal'] && $v['votos_sim'] !== null): ?>
-            <span class="placar">Sim <?= (int) $v['votos_sim'] ?> · Não <?= (int) $v['votos_nao'] ?><?= $v['abstencoes'] ? ' · Abstenção ' . (int) $v['abstencoes'] : '' ?></span>
-          <?php elseif ($v['secreta']): ?><span class="nota">votação secreta</span>
-          <?php elseif (!$v['nominal']): ?><span class="nota">votação simbólica (sem voto individual)</span><?php endif; ?>
-          <?php if ($v['descricao']): ?><p><?= e($v['descricao']) ?></p><?php endif; ?>
-        </li>
-      <?php endforeach; ?>
+    <ul class="cartoes" data-cartoes>
+      <?php foreach ($votacoes as $v):
+          $v += ['tipo' => $p['tipo'], 'numero' => $p['numero'], 'ano' => $p['ano'], 'proposicao_id' => $p['id']];
+          $quandoTexto = $quando($v['data']);
+          $extraResumo = null;
+          $extraCorpo = null;
+          $semLink = true;
+          require __DIR__ . '/_cartao_votacao.php';
+      endforeach; $semLink = false; ?>
     </ul>
   <?php endif; ?>
 </section>
@@ -85,11 +83,20 @@ $quando = static fn ($d) => (new DateTimeImmutable((string) $d))->setTimezone(ne
 <section class="consulta">
   <h2>Resultado da consulta no app</h2>
   <?php if (!$usuario): ?>
-    <p>Entre na sua conta para ver o resultado da consulta, comparar com a votação real e ver como votaram os parlamentares do seu estado.</p>
-    <p><a href="<?= e($url('/entrar')) ?>">Entrar</a> · <a href="<?= e($url('/cadastro')) ?>">Criar conta</a></p>
+    <p>Entre na sua conta para ver o resultado da consulta, comparar com a votação real e ver como votaram os parlamentares do seu estado. Use o menu no alto da página.</p>
   <?php elseif ($consulta === null): ?>
     <p>O resultado aparece depois do seu voto ou quando a votação no app terminar.</p>
   <?php else: ?>
+    <?php
+    $linhasConsulta = [];
+    foreach ($consulta['recortes'] as $nomeRecorte => $r) {
+        if ($r['suficiente']) {
+            $linhasConsulta[] = ['rotulo' => (string) $nomeRecorte, 'partes' => [['A favor', $r['a_favor'], 'sim'], ['Contra', $r['contra'], 'nao'], ['Abstenção', $r['abstencao'], 'abstencao']],
+                'texto' => VotacaoService::percentual($r['a_favor'], $r['total']) . ' a favor'];
+        }
+    }
+    ?>
+    <?= Grafico::linhas($linhasConsulta, 'Resultado da consulta no app por recorte', null, [['A favor', 'sim'], ['Contra', 'nao'], ['Abstenção', 'abstencao']]) ?>
     <table class="tabela">
       <caption class="nota">Só mostramos um recorte com <?= (int) $consulta['minimo'] ?> participantes ou mais.</caption>
       <thead><tr><th scope="col">Onde</th><th scope="col">A favor</th><th scope="col">Contra</th><th scope="col">Abstenção</th><th scope="col">Participantes</th></tr></thead>

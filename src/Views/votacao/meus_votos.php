@@ -8,15 +8,16 @@ $opcoes = \BoxCidadania\Votacao\VotacaoService::VOTOS;
 <?php if ($votos === []): ?>
   <p class="vazio">Você ainda não votou. <a href="<?= e($url('/proposicoes?situacao=abertas')) ?>">Ver as votações abertas</a>.</p>
 <?php else: ?>
-  <ul class="pauta">
-    <?php foreach ($votos as $item): ?>
-      <li>
-        <strong><?php require __DIR__ . '/_identificacao.php'; ?></strong>
-        <span class="nota"><?= e($nomesCasa[$item['casa']] ?? $item['casa']) ?></span>
-        <span class="selo meu-voto"><?= e($opcoes[$item['voto']] ?? $item['voto']) ?></span>
-        <?= $item['aberta'] ? '<span class="selo">ainda dá para mudar</span>' : '' ?>
-        <p><?= e($item['resumo'] !== null && $item['resumo_revisado_em'] !== null ? $item['resumo'] : $item['ementa']) ?></p>
-      </li>
-    <?php endforeach; ?>
+  <?php
+  $meusVotos = [];
+  $contagem = array_fill_keys(array_keys($opcoes), 0);
+  foreach ($votos as $item) {
+      $meusVotos[(int) $item['id']] = $item['voto'];
+      $contagem[$item['voto']] = ($contagem[$item['voto']] ?? 0) + 1;
+  }
+  ?>
+  <?= \BoxCidadania\Support\Grafico::barra([['A favor', $contagem['a_favor'], 'sim'], ['Contra', $contagem['contra'], 'nao'], ['Abstenção', $contagem['abstencao'], 'abstencao']], 'Seus votos', true, 'grossa') ?>
+  <ul class="cartoes" data-cartoes>
+    <?php foreach ($votos as $item): $mostrarCasa = true; require __DIR__ . '/_cartao_proposicao.php'; endforeach; ?>
   </ul>
 <?php endif; ?>

@@ -1,5 +1,6 @@
 <?php
 use BoxCidadania\Parlamentares\Parlamentares;
+use BoxCidadania\Support\Grafico;
 use BoxCidadania\Votacao\VotacaoService;
 
 /**
@@ -27,6 +28,8 @@ $link = static function (array $mudar) use ($url, $base, $filtros): string {
     return $url($base) . ($q ? '&' . http_build_query($q) : '') . '#votos';
 };
 $tamanho = 120;
+$fracaoPresenca = (int) ($p['presenca_votacoes'] ?? 0) > 0 ? (int) $p['presenca_presente'] / (int) $p['presenca_votacoes'] : null;
+$classeVoto = static fn (string $v): string => ['sim' => 'sim', 'nao' => 'nao', 'abstencao' => 'abstencao', 'obstrucao' => 'outros'][$v] ?? 'ausente';
 ?>
 <div class="cabecalho-parlamentar">
   <?php require __DIR__ . '/_foto.php'; ?>
@@ -35,12 +38,13 @@ $tamanho = 120;
     <p><?= e($cargo) ?> · <?= e(trim(($p['partido'] ?? '') . ' - ' . ($p['uf'] ?? ''), ' -')) ?></p>
     <?php if (!$p['em_exercicio']): ?><p class="selo">fora de exercício</p><?php endif; ?>
   </div>
+  <?php if ($fracaoPresenca !== null): ?><?= Grafico::rosca($fracaoPresenca, 'Presença nas votações nominais', 'primaria', 96) ?><?php endif; ?>
 </div>
 <?php if (is_file(__DIR__ . '/_acompanhar.php')) { require __DIR__ . '/_acompanhar.php'; } ?>
 
 <nav class="indice" aria-label="Nesta página">
-  <a href="#cadastro">Cadastro</a> · <a href="#presenca">Presença</a> · <a href="#como-vota">Como vota</a> ·
-  <a href="#votos">Todos os votos</a> · <a href="#autoria">Autoria</a>
+  <a href="#cadastro">Cadastro</a> <a href="#presenca">Presença</a> <a href="#como-vota">Como vota</a>
+  <a href="#votos">Todos os votos</a> <a href="#autoria">Autoria</a>
 </nav>
 
 <section id="cadastro">
@@ -70,11 +74,18 @@ $tamanho = 120;
 <section id="presenca">
   <h2>Presença nas votações</h2>
   <?php if ($pres['percentual'] !== null): ?>
-    <p class="presenca"><strong><?= e($pres['percentual']) ?></strong> <span class="nota"><?= e($pres['texto']) ?>, desde <?= e($data($p['presenca_desde'])) ?> (legislatura atual)</span></p>
+    <div class="presenca">
+      <p><strong><?= e($pres['percentual']) ?></strong> <span class="nota"><?= e($pres['texto']) ?>, desde <?= e($data($p['presenca_desde'])) ?> (legislatura atual)</span></p></div>
   <?php else: ?>
     <p class="vazio">Presença na legislatura atual <?= e($pres['texto']) ?>.</p>
   <?php endif; ?>
   <?php if ($presencaAnos !== []): ?>
+    <?= Grafico::linhas(array_map(static fn ($a) => [
+        'rotulo' => (string) $a['ano'],
+        'partes' => [['Presente', $a['presente'], 'sim'], ['Ausência justificada', $a['justificadas'], 'abstencao'], ['Ausente', max(0, $a['votacoes'] - $a['presente'] - $a['justificadas']), 'ausente']],
+        'texto' => VotacaoService::percentual($a['presente'], $a['votacoes']),
+    ], $presencaAnos), 'Presença por ano', null, [['Presente', 'sim'], ['Ausência justificada', 'abstencao'], ['Ausente', 'ausente']]) ?>
+    <details class="regra"><summary>Ver a tabela por ano</summary>
     <table class="tabela">
       <thead><tr><th scope="col">Ano</th><th scope="col">Votações nominais</th><th scope="col">Presente</th><th scope="col">Ausências justificadas</th><th scope="col">Presença</th></tr></thead>
       <tbody>
@@ -84,6 +95,7 @@ $tamanho = 120;
         <?php endforeach; ?>
       </tbody>
     </table>
+    </details>
   <?php endif; ?>
   <?php require __DIR__ . '/_regra_presenca.php'; ?>
 </section>
@@ -95,6 +107,16 @@ $tamanho = 120;
   <?php else: ?>
     <p><?= (int) $resumo['total'] ?> registros em votações nominais:
       <?= e(implode(', ', array_map(static fn ($v, $n) => $rotuloVoto((string) $v) . ' ' . $n, array_keys($resumo['por_voto']), $resumo['por_voto']))) ?>.</p>
+    <?= Grafico::barra(array_map(static fn ($v, $n) => [$rotuloVoto((string) $v), $n, $classeVoto((string) $v)], array_keys($resumo['por_voto']), $resumo['por_voto']), 'Registros em votações nominais', true, 'grossa') ?>
+    <?php
+    $linhasAlinhamento = [['Maioria do partido', $resumo['maioria_partido']]];
+    if ($p['casa'] === 'camara') {
+        $linhasAlinhamento[] = ['Orientação do partido', $resumo['orientacao_partido']];
+        $linhasAlinhamento[] = ['Orientação do Governo', $resumo['orientacao_governo']];
+    }
+    ?>
+    <?= Grafico::linhas(array_map(static fn ($x) => ['rotulo' => $x[0], 'partes' => [['Igual', $x[1]['iguais'], 'primaria'], ['Diferente', $x[1]['total'] - $x[1]['iguais'], 'ausente']],
+        'texto' => $x[1]['total'] > 0 ? VotacaoService::percentual($x[1]['iguais'], $x[1]['total']) : 'sem dados'], $linhasAlinhamento), 'Quanto vota junto', null, [['Votou igual', 'primaria'], ['Votou diferente', 'ausente']]) ?>
     <dl class="ficha">
       <dt>Votou com a maioria do partido</dt><dd><?= e($taxa($resumo['maioria_partido'])) ?></dd>
       <?php if ($p['casa'] === 'camara'): ?>
@@ -113,6 +135,7 @@ $tamanho = 120;
   <?php elseif ($comparacao['itens'] === []): ?>
     <p class="vazio">Nenhuma proposição em que vocês dois tenham votado.</p>
   <?php else: ?>
+    <?= Grafico::barra([['Votaram igual', $comparacao['iguais'], 'primaria'], ['Votaram diferente', $comparacao['comparaveis'] - $comparacao['iguais'], 'ausente']], 'Você e ' . $p['nome']) ?>
     <p>Votaram igual em <strong><?= e(VotacaoService::percentual($comparacao['iguais'], $comparacao['comparaveis'])) ?></strong>
       das proposições (<?= (int) $comparacao['iguais'] ?> de <?= (int) $comparacao['comparaveis'] ?>). <span class="nota">Só você vê esta comparação.</span></p>
     <table class="tabela">

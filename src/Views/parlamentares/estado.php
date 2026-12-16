@@ -31,7 +31,7 @@ $tamanho = 48;
 <?php else: ?>
   <?php foreach ($secoes as $casa => [$rotulo]): ?>
     <section>
-      <h2><?= e($rotulo) ?> <span class="nota">(<?= count($grupos[$casa]) ?>)</span></h2>
+      <div class="faixa-casa <?= e($casa) ?>"><h2><?= e($rotulo) ?> <small>(<?= count($grupos[$casa]) ?>)</small></h2></div>
       <?php if ($grupos[$casa] === []): ?>
         <p class="vazio">Nenhum parlamentar encontrado. A lista é atualizada uma vez por semana.</p>
       <?php else: ?>
@@ -43,6 +43,9 @@ $tamanho = 48;
                 <a href="<?= e($url('/parlamentar?casa=' . $casa . '&id=' . (int) $parl['id'])) ?>"><strong><?= e($parl['nome']) ?></strong></a>
                 <span class="nota"><?= e(trim(($parl['partido'] ?? '') . ' - ' . $parl['uf'], ' -')) ?></span>
                 <br><span class="nota">Presença: <?= $pres['percentual'] !== null ? '<strong>' . e($pres['percentual']) . '</strong> (' . e($pres['texto']) . ')' : e($pres['texto']) ?></span>
+                <?php if ((int) ($parl['presenca_votacoes'] ?? 0) > 0): ?>
+                  <?= \BoxCidadania\Support\Grafico::barra([['Presente', (int) $parl['presenca_presente'], 'sim'], ['Ausente', (int) $parl['presenca_votacoes'] - (int) $parl['presenca_presente'], 'ausente']], 'Presença', false) ?>
+                <?php endif; ?>
                 <?php if ($parl['email']): ?><br><a class="nota" href="mailto:<?= e($parl['email']) ?>"><?= e($parl['email']) ?></a><?php endif; ?>
                 <?php if ($parl['telefone']): ?><span class="nota"> · <?= e($parl['telefone']) ?></span><?php endif; ?>
               </div>

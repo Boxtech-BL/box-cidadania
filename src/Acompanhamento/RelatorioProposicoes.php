@@ -15,8 +15,8 @@ use PDO;
  *
  * Para cada uma: a situação atual (tramitação, desfecho, próxima sessão com ela na pauta), as novidades do
  * período (inclusão ou retirada da pauta, votações no plenário, movimentação na tramitação, vetos) e a
- * consulta do app. O resultado da consulta segue a regra da ficha: só aparece se o usuário votou ou se a
- * votação no app já terminou; antes disso o e-mail só convida a votar.
+ * consulta do app. O resultado da consulta segue a regra da ficha: só aparece depois que o usuário votou
+ * (a votação no app continua aberta mesmo depois da sessão); antes disso o e-mail só convida a votar.
  *
  * A tramitação vem da tarefa 'tramitacao' da coleta (src/Tramitacao/ColetorTramitacao.php), que guarda a
  * situação e a data do último andamento, sem o histórico: a novidade é "houve movimentação em tal dia".
@@ -141,8 +141,8 @@ final class RelatorioProposicoes
     private function consulta(array $usuario, array $p, array $votacoes, string $de, string $ate): array
     {
         $meuVoto = $this->votacao->votoDe((int) $usuario['id'], (int) $p['id']);
-        // Mesma regra da ficha: o resultado só aparece depois do voto do usuário ou do fim da votação no app.
-        if ($meuVoto === null && $p['aberta']) {
+        // Mesma regra da ficha: o resultado só aparece depois do voto do usuário.
+        if ($meuVoto === null) {
             return ['visivel' => false, 'meu_voto' => null];
         }
         $pais = $this->votacao->resultado((int) $p['id']);
@@ -157,6 +157,8 @@ final class RelatorioProposicoes
             $novos = (int) $stmt->fetchColumn();
         }
         $principal = VotacaoService::votacaoPrincipal($votacoes);
+        // Passada a sessão, a comparação com o plenário usa só quem votou antes dela, sem saber o resultado real.
+        $base = $p['aberta'] ? $pais : $this->votacao->resultado((int) $p['id'], null, null, false);
         return [
             'visivel' => true,
             'meu_voto' => $meuVoto,
@@ -164,7 +166,7 @@ final class RelatorioProposicoes
             'recortes' => $recortes,
             'novos' => $novos,
             'resultado_real' => $principal['resultado'] ?? null,
-            'comparacao' => $principal ? VotacaoService::comparar($pais, $principal['resultado']) : null,
+            'comparacao' => $principal ? VotacaoService::comparar($base, $principal['resultado']) : null,
         ];
     }
 
@@ -231,11 +233,10 @@ final class RelatorioProposicoes
     private function linhasConsulta(array $c, array $p): array
     {
         if (!$c['visivel']) {
-            return ['Consulta do app: aberta, e você ainda não votou. O resultado aparece depois do seu voto.',
+            return ['Consulta do app: você ainda não votou. O resultado aparece depois do seu voto.',
                 'Votar: ' . $this->urlBase . '/proposicao?id=' . (int) $p['id'] . '#votar'];
         }
-        $l = ['Consulta do app' . ($c['aberta'] ? '' : ' (votação no app encerrada)') . ': '
-            . ($c['meu_voto'] !== null ? 'seu voto foi ' . mb_strtolower(VotacaoService::VOTOS[$c['meu_voto']]) . '.' : 'você não votou.')];
+        $l = ['Consulta do app: seu voto foi ' . mb_strtolower(VotacaoService::VOTOS[$c['meu_voto']]) . '.'];
         foreach ($c['recortes'] as $nome => $r) {
             $l[] = $nome . ': ' . ($r['suficiente']
                 ? VotacaoService::percentual($r['a_favor'], $r['total']) . ' a favor, ' . VotacaoService::percentual($r['contra'], $r['total'])
@@ -247,7 +248,7 @@ final class RelatorioProposicoes
             $l[] = number_format((int) $c['novos'], 0, ',', '.') . ($c['novos'] === 1 ? ' voto novo' : ' votos novos') . ' no período.';
         }
         if ($c['comparacao'] !== null) {
-            $l[] = 'A maioria do app foi ' . mb_strtolower(VotacaoService::VOTOS[$c['comparacao']['maioria']]) . ' e o plenário '
+            $l[] = 'A maioria do app' . ($c['aberta'] ? '' : ' (votos de antes da sessão)') . ' foi ' . mb_strtolower(VotacaoService::VOTOS[$c['comparacao']['maioria']]) . ' e o plenário '
                 . ($c['resultado_real'] === 'aprovada' ? 'aprovou' : 'rejeitou') . ': '
                 . ($c['comparacao']['concorda'] ? 'mesmo resultado.' : 'resultado oposto ao da consulta.');
         }

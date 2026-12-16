@@ -13,8 +13,10 @@ use PDO;
 /**
  * Voto do cidadão, lista e ficha das proposições, resultado da consulta e comparação com a votação real.
  *
- * A votação de uma proposição fica aberta enquanto ela tiver item novo ou mantido numa sessão que ainda
- * não começou (horário previsto). Isso é conferido na hora do voto, sem esperar a próxima coleta.
+ * "Aberta" quer dizer que a proposição tem item novo ou mantido numa sessão que ainda não começou (horário
+ * previsto). O cidadão pode votar a qualquer momento, mas o voto dado ou mudado fora desse período fica
+ * marcado como "depois da sessão" e é mostrado à parte no resultado: é a opinião de quem já podia saber
+ * o resultado real. Isso é conferido na hora do voto, sem esperar a próxima coleta.
  */
 final class VotacaoService
 {
@@ -71,26 +73,35 @@ final class VotacaoService
         if ($ficha === null) {
             throw new ErroValidacao(['voto' => 'Proposição não encontrada.']);
         }
-        if (!$ficha['aberta']) {
-            throw new ErroValidacao(['voto' => 'A votação desta proposição no app está encerrada: a sessão já começou ou ela saiu da pauta.']);
-        }
         $agora = $this->relogio->agora()->format('Y-m-d H:i:sP');
-        $this->pdo->prepare('INSERT INTO votos_cidadania (pseudonimo_usuario, proposicao_id, voto, uf, municipio, criado_em, alterado_em)
-                VALUES (?, ?, ?, ?, ?, ?, ?)
+        // Repetir o mesmo voto depois da sessão não muda a marca; mudar de opinião depois, muda.
+        $this->pdo->prepare('INSERT INTO votos_cidadania (pseudonimo_usuario, proposicao_id, voto, uf, municipio, criado_em, alterado_em, depois_da_sessao)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT (pseudonimo_usuario, proposicao_id) DO UPDATE SET
+                depois_da_sessao = CASE WHEN votos_cidadania.voto = EXCLUDED.voto THEN votos_cidadania.depois_da_sessao
+                    ELSE EXCLUDED.depois_da_sessao END,
                 voto = EXCLUDED.voto, uf = EXCLUDED.uf, municipio = EXCLUDED.municipio, alterado_em = EXCLUDED.alterado_em')
             ->execute([
                 $this->pseudonimo->usuario((int) $usuario['id']), $proposicaoId, $voto,
-                $usuario['uf'], $usuario['municipio'] ?: null, $agora, $agora,
+                $usuario['uf'], $usuario['municipio'] ?: null, $agora, $agora, $ficha['aberta'] ? 'false' : 'true',
             ]);
     }
 
     public function votoDe(int $usuarioId, int $proposicaoId): ?string
     {
-        $stmt = $this->pdo->prepare('SELECT voto FROM votos_cidadania WHERE pseudonimo_usuario = ? AND proposicao_id = ?');
+        return $this->meuVoto($usuarioId, $proposicaoId)['voto'] ?? null;
+    }
+
+    /** @return array{voto: string, depois_da_sessao: bool}|null */
+    public function meuVoto(int $usuarioId, int $proposicaoId): ?array
+    {
+        $stmt = $this->pdo->prepare('SELECT voto, depois_da_sessao FROM votos_cidadania WHERE pseudonimo_usuario = ? AND proposicao_id = ?');
         $stmt->execute([$this->pseudonimo->usuario($usuarioId), $proposicaoId]);
-        $voto = $stmt->fetchColumn();
-        return is_string($voto) ? $voto : null;
+        $l = $stmt->fetch(PDO::FETCH_ASSOC);
+        if (!$l) {
+            return null;
+        }
+        return ['voto' => (string) $l['voto'], 'depois_da_sessao' => in_array($l['depois_da_sessao'], [true, 't', 1, '1'], true)];
     }
 
     /** @return array<int, string> voto do usuário por id da proposição */
@@ -199,9 +210,10 @@ final class VotacaoService
     /**
      * Resultado da consulta do app em um recorte (país, UF ou município). Abaixo do mínimo de
      * participantes, só informa que ainda não há votos suficientes (sem números).
+     * $depoisDaSessao: null = todos os votos; false = só os dados antes da sessão; true = só os de depois.
      * @return array{suficiente: bool, total: int|null, a_favor: int|null, contra: int|null, abstencao: int|null}
      */
-    public function resultado(int $proposicaoId, ?string $uf = null, ?int $municipio = null): array
+    public function resultado(int $proposicaoId, ?string $uf = null, ?int $municipio = null, ?bool $depoisDaSessao = null): array
     {
         $sql = 'SELECT voto, count(*) AS n FROM votos_cidadania WHERE proposicao_id = ?';
         $params = [$proposicaoId];
@@ -212,6 +224,9 @@ final class VotacaoService
         if ($municipio !== null) {
             $sql .= ' AND municipio = ?';
             $params[] = $municipio;
+        }
+        if ($depoisDaSessao !== null) {
+            $sql .= $depoisDaSessao ? ' AND depois_da_sessao' : ' AND NOT depois_da_sessao';
         }
         $stmt = $this->pdo->prepare($sql . ' GROUP BY voto');
         $stmt->execute($params);

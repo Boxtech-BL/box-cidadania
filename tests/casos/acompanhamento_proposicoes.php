@@ -16,8 +16,8 @@ use BoxCidadania\Votacao\VotacaoService;
 
 /**
  * Em cima do cenário de tests/casos/acompanhamento.php:
- *   PL 123/2026: votações em 08/12, movimentação em 11/12, veto total enviado em 09/12, fora da pauta (consulta encerrada)
- *                e 3 votos na consulta (2 a favor, 1 contra);
+ *   PL 123/2026: votações em 08/12, movimentação em 11/12, veto total enviado em 09/12, fora da pauta (sessão passada)
+ *                e 3 votos na consulta antes da sessão (2 a favor, 1 contra);
  *   PEC 9/2025:  votação em 10/12 e incluída em 12/12 na pauta da sessão de 16/12 (consulta aberta).
  * @return array{pl: int, pec: int}
  */
@@ -53,14 +53,18 @@ function montarEnvioProposicoes(PDO $pdo, string $agora): array
     return [new EnvioRelatorios($pdo, $mailer, $acomp, new Relatorio($pdo, $url), $url, $relogio, null, $rp), $acomp, $mailer, $rp, $votacao];
 }
 
-Testes::add('acompanhar proposição: novidades da semana, situação e consulta encerrada', function (PDO $pdo) {
+Testes::add('acompanhar proposição: novidades da semana, situação e consulta depois do voto', function (PDO $pdo) {
     $ids = cenarioProposicoes($pdo);
     [, , , $rp] = montarEnvioProposicoes($pdo, '2026-12-14 09:30');
     $uid = usuarioVerificado($pdo, 'prop@exemplo.com');
     $periodo = Periodo::ultimoConcluido('semanal', new DateTimeImmutable('2026-12-14 09:30'));
+    igual(false, $rp->daProposicao(['id' => $uid, 'uf' => 'PE'], $ids['pl'], $periodo)['consulta']['visivel'], 'sessão passada, mas sem voto: sem resultado');
+    // Voto depois da sessão (fora do período): entra no total, mas não na comparação com o plenário.
+    $pdo->prepare("INSERT INTO votos_cidadania (pseudonimo_usuario, proposicao_id, voto, uf, criado_em, depois_da_sessao) VALUES (?, ?, 'contra', 'PE', '2026-12-14 08:00-03', true)")
+        ->execute([(new Pseudonimo(str_repeat('chave-de-teste-', 4)))->usuario($uid), $ids['pl']]);
     $item = $rp->daProposicao(['id' => $uid, 'uf' => 'PE'], $ids['pl'], $periodo);
     igual(4, count($item['novidades']), json_encode($item['novidades']));
-    afirmar($item['consulta']['visivel'], 'votação no app encerrada: resultado aparece mesmo sem voto');
+    afirmar($item['consulta']['visivel']);
 
     $texto = implode("\n", $rp->linhas([$item], $periodo));
     afirmar(str_contains($texto, 'PL 123/2026 (Câmara) - Dispõe sobre o acompanhamento de teste'), $texto);
@@ -69,9 +73,9 @@ Testes::add('acompanhar proposição: novidades da semana, situação e consulta
     afirmar(str_contains($texto, '- 09/12: o Presidente da República enviou o veto total (VET 40/2026) ao Congresso.'), $texto);
     afirmar(str_contains($texto, '- 11/12: movimentação na tramitação (situação: Aguardando Parecer do Relator).'), $texto);
     afirmar(strpos($texto, '08/12: votação') < strpos($texto, '09/12: o Presidente') && strpos($texto, '- 09/12') < strpos($texto, '- 11/12'), 'em ordem de data');
-    afirmar(str_contains($texto, 'Consulta do app (votação no app encerrada): você não votou.'), $texto);
-    afirmar(str_contains($texto, 'Brasil: 67% a favor, 33% contra, 0% abstenção (3 participantes).'), $texto);
-    afirmar(str_contains($texto, 'A maioria do app foi a favor e o plenário aprovou: mesmo resultado.'), $texto);
+    afirmar(str_contains($texto, 'Consulta do app: seu voto foi contra.'), $texto);
+    afirmar(str_contains($texto, 'Brasil: 50% a favor, 50% contra, 0% abstenção (4 participantes).'), $texto);
+    afirmar(str_contains($texto, 'A maioria do app (votos de antes da sessão) foi a favor e o plenário aprovou: mesmo resultado.'), $texto);
     afirmar(!str_contains($texto, 'votos novos'), 'os votos são de antes do período');
 
     // Semana seguinte: nada novo.
@@ -91,7 +95,7 @@ Testes::add('acompanhar proposição: consulta aberta só mostra o resultado dep
     $texto = implode("\n", $rp->linhas([$item], $periodo));
     afirmar(str_contains($texto, '- 12/12: incluída na pauta do plenário da sessão de 16/12 às 14h00.'), $texto);
     afirmar(str_contains($texto, 'Na pauta do plenário da sessão de 16/12 às 14h00.'), $texto);
-    afirmar(str_contains($texto, 'Consulta do app: aberta, e você ainda não votou.'), $texto);
+    afirmar(str_contains($texto, 'Consulta do app: você ainda não votou.'), $texto);
     afirmar(str_contains($texto, 'Votar: https://exemplo.test/cidadania/proposicao?id=' . $ids['pec'] . '#votar'), $texto);
     afirmar(!str_contains($texto, 'Brasil:'), 'sem resultado antes do voto');
 

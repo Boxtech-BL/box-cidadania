@@ -40,9 +40,9 @@ $quando = static fn ($d) => (new DateTimeImmutable((string) $d))->setTimezone(ne
 <section class="votar" id="votar">
   <h2>Sua opinião</h2>
   <?php if (!$p['aberta']): ?>
-    <p>A votação no app está encerrada: a sessão já começou ou a proposição saiu da pauta. Se ela voltar à pauta, a votação reabre.</p>
-    <?php if ($meuVoto): ?><p>Seu voto: <strong><?= e($opcoes[$meuVoto]) ?></strong>.</p><?php endif; ?>
-  <?php elseif (!$usuario): ?>
+    <p class="nota">A sessão do plenário já começou ou a proposição saiu da pauta, mas você ainda pode votar. Votos dados ou mudados a partir daqui também contam no resultado e aparecem à parte, como votos de depois da sessão.</p>
+  <?php endif; ?>
+  <?php if (!$usuario): ?>
     <p>Para votar, entre na sua conta ou crie uma pelo menu no alto da página. É rápido e não pedimos CPF nem endereço.</p>
   <?php elseif (!AuthService::podeVotar($usuario)): ?>
     <p>Para votar, falta
@@ -58,7 +58,8 @@ $quando = static fn ($d) => (new DateTimeImmutable((string) $d))->setTimezone(ne
         <button type="submit" name="voto" value="<?= e($valor) ?>" class="botao <?= $meuVoto === $valor ? 'escolhido' : 'secundario' ?>" <?= $meuVoto === $valor ? 'aria-pressed="true"' : '' ?>><?= e($rotulo) ?></button>
       <?php endforeach; ?>
     </form>
-    <p class="nota"><?= $meuVoto ? 'Seu voto: ' . e($opcoes[$meuVoto]) . '. Você pode mudar até o início da sessão.' : 'Você pode mudar o voto até o início da sessão.' ?>
+    <p class="nota"><?= $meuVoto ? 'Seu voto: ' . e($opcoes[$meuVoto]) . ($meuVotoDepois ? ' (dado depois da sessão)' : '') . '. Você pode mudar quando quiser.' : 'Você pode mudar o voto quando quiser.' ?>
+      <?php if ($p['aberta']): ?>Votos mudados depois do início da sessão passam a contar como votos de depois da sessão.<?php endif; ?>
       Consulta informal, sem valor oficial.</p>
   <?php endif; ?>
 </section>
@@ -86,7 +87,7 @@ $quando = static fn ($d) => (new DateTimeImmutable((string) $d))->setTimezone(ne
   <?php if (!$usuario): ?>
     <p>Entre na sua conta para ver o resultado da consulta, comparar com a votação real e ver como votaram os parlamentares do seu estado. Use o menu no alto da página.</p>
   <?php elseif ($consulta === null): ?>
-    <p>O resultado aparece depois do seu voto ou quando a votação no app terminar.</p>
+    <p>O resultado aparece depois do seu voto.</p>
   <?php else: ?>
     <?php
     $linhasConsulta = [];
@@ -118,6 +119,28 @@ $quando = static fn ($d) => (new DateTimeImmutable((string) $d))->setTimezone(ne
       </tbody>
     </table>
 
+    <?php if ($consulta['periodos'] !== []): ?>
+      <table class="tabela">
+        <caption class="nota">Brasil, separando quem votou antes da sessão do plenário de quem votou depois (já podendo saber o resultado real).</caption>
+        <thead><tr><th scope="col">Quando</th><th scope="col">A favor</th><th scope="col">Contra</th><th scope="col">Abstenção</th><th scope="col">Participantes</th></tr></thead>
+        <tbody>
+          <?php foreach ($consulta['periodos'] as $nome => $r): ?>
+            <tr>
+              <th scope="row"><?= e((string) $nome) ?></th>
+              <?php if ($r['suficiente']): ?>
+                <td><?= e(VotacaoService::percentual($r['a_favor'], $r['total'])) ?></td>
+                <td><?= e(VotacaoService::percentual($r['contra'], $r['total'])) ?></td>
+                <td><?= e(VotacaoService::percentual($r['abstencao'], $r['total'])) ?></td>
+                <td><?= e(number_format((int) $r['total'], 0, ',', '.')) ?></td>
+              <?php else: ?>
+                <td colspan="4" class="nota">menos de <?= (int) $consulta['minimo'] ?> participantes</td>
+              <?php endif; ?>
+            </tr>
+          <?php endforeach; ?>
+        </tbody>
+      </table>
+    <?php endif; ?>
+
     <?php if ($consulta['principal'] === null): ?>
       <p class="nota">A comparação com a votação real aparece quando o plenário votar.</p>
     <?php else: ?>
@@ -127,6 +150,11 @@ $quando = static fn ($d) => (new DateTimeImmutable((string) $d))->setTimezone(ne
         <p>A maioria dos participantes do app foi <strong><?= e(mb_strtolower($opcoes[$comp['maioria']])) ?></strong>, e o plenário
           <strong><?= $res === 'aprovada' ? 'aprovou' : 'rejeitou' ?></strong>:
           <?= $comp['concorda'] ? 'o resultado real foi o mesmo da consulta.' : 'o resultado real foi o oposto da consulta.' ?></p>
+        <?php $compAntes = $consulta['comparacaoAntes']; ?>
+        <?php if ($consulta['periodos'] !== [] && $compAntes !== null): ?>
+          <p class="nota">Só com os votos dados antes da sessão, a maioria foi <?= e(mb_strtolower($opcoes[$compAntes['maioria']])) ?>:
+            <?= $compAntes['concorda'] ? 'o mesmo resultado do plenário.' : 'o oposto do resultado do plenário.' ?></p>
+        <?php endif; ?>
       <?php elseif (isset($resultados[$res])): ?>
         <p>O plenário <strong><?= $res === 'aprovada' ? 'aprovou' : 'rejeitou' ?></strong>. A consulta no app ainda não tem participantes suficientes (ou deu empate) para comparar.</p>
       <?php endif; ?>

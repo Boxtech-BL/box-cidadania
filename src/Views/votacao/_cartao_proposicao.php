@@ -25,7 +25,7 @@ $abertaItem = !empty($item['aberta']);
         <?php elseif ($abertaItem): ?>
           <span class="selo acao">votação aberta</span>
         <?php elseif (array_key_exists('aberta', $item)): ?>
-          <span class="selo pendente">encerrada</span>
+          <span class="selo pendente">sessão encerrada</span>
         <?php endif; ?>
       </span>
       <?php if (empty($semPrevia)): ?><span class="cartao-sub"><?= e($textoItem) ?></span><?php endif; ?>
@@ -33,7 +33,7 @@ $abertaItem = !empty($item['aberta']);
     <div class="cartao-corpo">
       <p><?= e($textoItem) ?></p>
       <?php if (!empty($item['tema'])): ?><p class="nota">Tema: <?= e((string) $item['tema']) ?></p><?php endif; ?>
-      <a class="botao<?= $abertaItem && $votoItem === null ? '' : ' secundario' ?>" href="<?= e($url('/proposicao?id=' . (int) $item['id'] . ($abertaItem ? '#votar' : ''))) ?>"><?= $abertaItem ? ($votoItem === null ? 'Ver e votar' : 'Ver e mudar o voto') : 'Ver a proposição e o resultado' ?></a>
+      <a class="botao<?= $abertaItem && $votoItem === null ? '' : ' secundario' ?>" href="<?= e($url('/proposicao?id=' . (int) $item['id'] . ($votoItem === null ? '#votar' : ''))) ?>"><?= $votoItem === null ? 'Ver e votar' : 'Ver o resultado e mudar o voto' ?></a>
     </div>
   </details>
 </li>

@@ -6,7 +6,7 @@ $opcoes = \BoxCidadania\Votacao\VotacaoService::VOTOS;
 <h1>Meus votos</h1>
 <p class="nota">Só você vê esta lista. Os seus votos ficam guardados sem o seu nome ou e-mail. Para apagá-los, use <a href="<?= e($url('/conta')) ?>">Minha conta</a>.</p>
 <?php if ($votos === []): ?>
-  <p class="vazio">Você ainda não votou. <a href="<?= e($url('/proposicoes?situacao=abertas')) ?>">Ver as votações abertas</a>.</p>
+  <p class="vazio">Você ainda não votou. <a href="<?= e($url('/proposicoes?situacao=abertas')) ?>">Ver as proposições que ainda vão ao plenário</a>.</p>
 <?php else: ?>
   <?php
   $meusVotos = [];

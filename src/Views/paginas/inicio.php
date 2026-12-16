@@ -60,7 +60,7 @@ $plural = static fn (int $n, string $um, string $varios): string => $n === 1 ? "
       <?php if ($listaSessoes === []): ?>
         <p class="vazio">Nenhuma sessão deliberativa marcada nos próximos 7 dias.</p>
       <?php else: ?>
-        <p class="nota">Projetos de lei, PECs, projetos de lei complementar, medidas provisórias e projetos de decreto legislativo. A votação no app fica aberta até o início da sessão.</p>
+        <p class="nota">Projetos de lei, PECs, projetos de lei complementar, medidas provisórias e projetos de decreto legislativo. Você pode votar antes ou depois da sessão; os votos dados antes aparecem à parte no resultado.</p>
         <?php foreach ($listaSessoes as $sessao): ?>
           <h3 class="sessao-dia"><?= e(ucfirst($diasSemana[(int) $sessao['data_sessao']->format('w')]) . ', ' . $sessao['data_sessao']->format('d/m') . ' às ' . $sessao['data_sessao']->format('H\hi')) ?></h3>
           <?php if ($sessao['itens'] === [] && !$sessao['pauta_divulgada']): ?>

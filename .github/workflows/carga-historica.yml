@@ -65,7 +65,8 @@ jobs:
               403) echo "::error::Chave recusada: a CRON_CHAVE do GitHub é diferente da do .env do servidor."; exit 1 ;;
               404) echo "::error::Endereço não encontrado: a publicação com a carga histórica ainda não chegou ao servidor, ou falta CRON_CHAVE no .env."; exit 1 ;;
               *)
-                # 502/504/000: o servidor desistiu de esperar, mas o PHP segue gravando. Espera e chama de novo.
+                # 502/504/000: o servidor desistiu de esperar (dia com muitas votações), mas o PHP segue gravando.
+                # Espera e chama de novo; se a próxima resposta for "ocupado", o contador volta a zero.
                 erros=$((erros + 1))
                 echo "chamada $chamada: HTTP $codigo (tentativa com problema $erros de 10)"
                 [ "$erros" -ge 10 ] && { echo "::error::10 chamadas seguidas sem resposta. Rode de novo mais tarde: a carga continua de onde parou."; exit 1; }
@@ -73,6 +74,8 @@ jobs:
             esac
             reiniciar=0
             if [ "$(jq -r '.ocupado' resposta.json)" = "true" ]; then
+              # O servidor está vivo e ainda gravando a chamada que deu 504: não conta como problema.
+              erros=0
               echo "chamada $chamada: a chamada anterior ainda está gravando; aguardando"
               sleep 20; continue
             fi

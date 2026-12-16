@@ -173,7 +173,7 @@ Testes::add('http: seus parlamentares e página do parlamentar', function (PDO $
     $pagina = $app->atender(new Request('GET', '/parlamentar', ['casa' => 'senado', 'id' => '6001']));
     igual(200, $pagina->status);
     foreach (['Helena Exemplo Senadora', 'Senado Federal', '(61) 3303-6333', 'mailto:sen.helena@senado.leg.br',
-        'foto?casa=senado&amp;id=6001', 'Presença nas votações', 'Nenhuma votação nominal com registro'] as $trecho) {
+        'foto?casa=senado&amp;id=6001', 'Presença nas votações', 'Nenhuma votação nominal com registro', 'o Senado não publica a orientação do Governo'] as $trecho) {
         afirmar(str_contains($pagina->corpo, $trecho), "falta {$trecho}");
     }
     igual(404, $app->atender(new Request('GET', '/parlamentar', ['casa' => 'senado', 'id' => '999']))->status);
@@ -306,7 +306,7 @@ Testes::add('página do parlamentar: tudo o que o app tem (períodos, partidos, 
     $pagina = $app->atender(new Request('GET', '/parlamentar', ['casa' => 'camara', 'id' => '70']));
     igual(200, $pagina->status);
     foreach (['José da Silva', 'dep.ze@camara.leg.br', 'Períodos em exercício', '12/04/2024 a hoje', 'PA: de 10/05/2023 a 10/05/2023',
-        'Votou com a maioria do partido', '50% (1 de 2)', 'Seguiu a orientação do Governo', 'Todos os votos', 'PL 1/2024', 'PL 2/2024',
+        '<span class="rotulo">Vota com o partido</span>', '1 de 2 votações', '<span class="rotulo">Vota com o Governo</span>', '1 de 2 orientações', '50% (1 de 2)', 'Todos os votos', 'PL 1/2024', 'PL 2/2024',
         'Entre na sua conta para comparar', 'parlamentar=camara:70', 'entre na sua conta pelo menu'] as $trecho) {
         afirmar(str_contains($pagina->corpo, $trecho), "falta {$trecho}");
     }

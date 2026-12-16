@@ -284,3 +284,8 @@ section.casa .faixa-casa { margin-bottom: 10px; }
 .grupo-corpo > .nota:first-child { margin-top: 0; }
 .sessao-dia { font-size: 1rem; margin: 14px 0 8px; color: var(--suave); }
 .grupo-corpo .sessao-dia:first-of-type { margin-top: 4px; }
+.destaques-parlamentar { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; margin: 4px 0 16px; }
+.destaque-numero { display: flex; flex-direction: column; gap: 2px; padding: 12px 14px; border: 1px solid var(--borda); border-radius: 8px;
+  background: var(--superficie); color: var(--texto); text-decoration: none; }
+.destaque-numero .rotulo { font-size: 14px; color: var(--suave); }
+.destaque-numero strong { font-size: 1.8rem; line-height: 1.2; }

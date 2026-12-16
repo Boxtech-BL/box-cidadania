@@ -1,6 +1,8 @@
 <?php
 use BoxCidadania\Acompanhamento\Acompanhamento;
 use BoxCidadania\Acompanhamento\Periodo;
+use BoxCidadania\Pauta\PautaSemana;
+use BoxCidadania\Tramitacao\Desfecho;
 
 /**
  * @var array<string, mixed>|null $assinatura
@@ -8,13 +10,14 @@ use BoxCidadania\Acompanhamento\Periodo;
  * @var list<string> $chavesAcompanhados
  * @var array{nome: string, uf: string} $busca
  * @var list<array<string, mixed>> $opcoes
+ * @var list<array<string, mixed>> $proposicoes
  */
 $titulo = 'Acompanhar meu Deputado ou Senador';
 $frequencia = (string) ($assinatura['frequencia'] ?? 'semanal');
 $pausado = $assinatura !== null && $assinatura['pausado_em'] !== null;
 $cargo = static fn (array $p): string => $p['casa'] === 'senado' ? 'Senador(a)' : 'Deputado(a) federal';
 $explica = [
-    'diaria' => 'todo dia de manhã, com as votações do dia anterior (só nos dias em que houve votação)',
+    'diaria' => 'todo dia de manhã, com as votações do dia anterior (só nos dias com novidade)',
     'semanal' => 'toda segunda-feira, com a semana anterior (segunda a domingo)',
     'mensal' => 'no dia 1º, com o mês anterior',
 ];
@@ -22,6 +25,7 @@ $tamanho = 48;
 ?>
 <h1><?= e($titulo) ?></h1>
 <p>Escolha até <?= Acompanhamento::MAXIMO ?> deputados federais ou senadores e receba por e-mail um relatório da atuação de cada um: como votou em cada votação nominal do plenário, presença e ausências, as proposições votadas e quando votou diferente da maioria do partido.</p>
+<p>Você também pode acompanhar até <?= Acompanhamento::MAXIMO_PROPOSICOES ?> proposições, pelo botão "Acompanhar por e-mail" na página de cada uma: o mesmo e-mail traz a pauta, as votações no plenário, a tramitação e o resultado da consulta do app.</p>
 
 <?php if ($usuario['email_verificado_em'] === null): ?>
   <p class="alerta">Os relatórios só são enviados depois que você confirmar o seu e-mail.</p>
@@ -46,6 +50,31 @@ $tamanho = 48;
               <button type="submit" class="link">Remover</button>
             </form>
           </div>
+        </li>
+      <?php endforeach; ?>
+    </ul>
+  <?php endif; ?>
+</section>
+
+<section>
+  <h2>Proposições que você acompanha <span class="nota">(<?= count($proposicoes) ?> de <?= Acompanhamento::MAXIMO_PROPOSICOES ?>)</span></h2>
+  <?php if ($proposicoes === []): ?>
+    <p class="vazio">Nenhuma proposição ainda. Abra uma em <a href="<?= e($url('/proposicoes')) ?>">Proposições</a> e use "Acompanhar por e-mail".</p>
+  <?php else: ?>
+    <ul class="acompanhadas">
+      <?php foreach ($proposicoes as $prop): ?>
+        <li>
+          <a href="<?= e($url('/proposicao?id=' . (int) $prop['id'])) ?>"><strong><?= e(PautaSemana::identificacao($prop)) ?></strong></a>
+          <span class="nota"><?= $prop['casa'] === 'senado' ? 'Senado' : 'Câmara' ?><?php
+            $sit = $prop['desfecho'] !== null ? (Desfecho::NOMES[$prop['desfecho']] ?? null) : $prop['situacao_tramitacao'];
+            echo $sit ? ' · ' . e(mb_strimwidth((string) $sit, 0, 80, '…')) : '';
+          ?></span>
+          <br><span class="nota"><?= e(mb_strimwidth((string) $prop['ementa'], 0, 160, '…')) ?></span>
+          <form method="post" action="<?= e($url('/acompanhar/remover-proposicao')) ?>" class="inline">
+            <input type="hidden" name="_csrf" value="<?= e($csrf) ?>">
+            <input type="hidden" name="id" value="<?= (int) $prop['id'] ?>">
+            <button type="submit" class="link">Remover</button>
+          </form>
         </li>
       <?php endforeach; ?>
     </ul>

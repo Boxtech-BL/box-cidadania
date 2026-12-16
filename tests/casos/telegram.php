@@ -124,7 +124,7 @@ Testes::add('telegram: relatório vai pelo Telegram, só Telegram, volta ao e-ma
     $mailer = new LogMailer();
     $acomp = new Acompanhamento($pdo, new Pseudonimo(str_repeat('chave-de-teste-', 4)), $relogio);
     $url = 'https://exemplo.test/cidadania';
-    $envio = new EnvioRelatorios($pdo, $mailer, $acomp, new Relatorio($pdo, $url), $url, $relogio, null, $canal);
+    $envio = new EnvioRelatorios($pdo, $mailer, $acomp, new Relatorio($pdo, $url), $url, $relogio, null, null, $canal);
     $ambos = usuarioVerificado($pdo, 'ambos@exemplo.com');
     $so = usuarioVerificado($pdo, 'so@exemplo.com');
     $semChat = usuarioVerificado($pdo, 'semchat@exemplo.com');

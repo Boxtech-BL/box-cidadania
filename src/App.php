@@ -7,6 +7,7 @@ namespace BoxCidadania;
 use BoxCidadania\Acompanhamento\Acompanhamento;
 use BoxCidadania\Acompanhamento\EnvioRelatorios;
 use BoxCidadania\Acompanhamento\Relatorio;
+use BoxCidadania\Acompanhamento\RelatorioProposicoes;
 use BoxCidadania\Auth\AuthService;
 use BoxCidadania\Auth\LimiteTaxa;
 use BoxCidadania\Coleta\Camara\CamaraFonte;
@@ -85,12 +86,14 @@ final class App
         $paginas->registrar($this->router);
         $this->votacao = new VotacaoService($pdo, Pseudonimo::doAmbiente(), $relogio, Env::int('RESULTADO_MINIMO', 100));
         (new EstatisticasController(new ConsultaEstatisticas($pdo), $paginas))->registrar($this->router);
-        (new VotacaoController($this->votacao, $paginas, $sessao, $prefixo, new PautaSemana($pdo, $relogio), new VotacoesDoDia($pdo, $relogio)))->registrar($this->router);
         (new ParlamentaresController(new Parlamentares($pdo), $paginas, new PerfilParlamentar($pdo), Pseudonimo::doAmbiente(),
             new FotoParlamentar($pdo, RAIZ . '/storage/cache/fotos')))->registrar($this->router);
         $acompanhamento = new Acompanhamento($pdo, Pseudonimo::doAmbiente(), $relogio);
+        (new VotacaoController($this->votacao, $paginas, $sessao, $prefixo, new PautaSemana($pdo, $relogio), new VotacoesDoDia($pdo, $relogio),
+            $acompanhamento))->registrar($this->router);
         $envio = new EnvioRelatorios($pdo, $mailer, $acompanhamento, new Relatorio($pdo, $urlBase), $urlBase, $relogio,
-            RAIZ . '/storage/cache/relatorios.lock', $telegram = new CanalTelegram($pdo, Cifra::doAmbiente('telegram'), $relogio, $fabricaTelegram));
+            RAIZ . '/storage/cache/relatorios.lock', new RelatorioProposicoes($pdo, $this->votacao, $urlBase, $relogio),
+            $telegram = new CanalTelegram($pdo, Cifra::doAmbiente('telegram'), $relogio, $fabricaTelegram));
         (new AcompanhamentoController($acompanhamento, $envio, $paginas, $sessao, new LimiteTaxa($pdo, $relogio),
             Pseudonimo::doAmbiente(), $prefixo))->registrar($this->router);
         (new TelegramController($telegram, $acompanhamento, $envio, $paginas, $sessao, new LimiteTaxa($pdo, $relogio),

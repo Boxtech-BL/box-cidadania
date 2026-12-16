@@ -13,7 +13,7 @@ $campoCsrf = '<input type="hidden" name="_csrf" value="' . e($csrf) . '">';
 <p>Além do e-mail (ou no lugar dele), o relatório dos parlamentares que você acompanha pode chegar numa conversa do Telegram, mandado por um bot que é <strong>seu</strong>: você cria o bot no @BotFather, cola aqui o token dele e manda um "oi" para ele. Não sabe como? Siga o <a href="<?= e($url('/telegram')) ?>">passo a passo para criar o bot</a> (leva uns 3 minutos).</p>
 
 <?php if (!$temLista): ?>
-  <p class="alerta">Você ainda não escolheu nenhum parlamentar. <a href="<?= e($url('/acompanhar')) ?>">Escolha em Acompanhar</a> para começar a receber os relatórios.</p>
+  <p class="alerta">Você ainda não escolheu nenhum parlamentar nem proposição. <a href="<?= e($url('/acompanhar')) ?>">Escolha em Acompanhar</a> para começar a receber os relatórios.</p>
 <?php endif; ?>
 
 <?php if ($telegram === null): ?>

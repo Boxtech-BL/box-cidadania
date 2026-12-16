@@ -51,7 +51,7 @@ final class TelegramController
         return $this->paginas->pagina('telegram/configurar', [
             'telegram' => $this->canal->configuracao($uid),
             'assinatura' => $this->acompanhamento->assinatura($uid),
-            'temLista' => $this->acompanhamento->lista($uid) !== [],
+            'temLista' => $this->temLista($uid),
         ]);
     }
 
@@ -115,9 +115,9 @@ final class TelegramController
             throw new \DomainException('Você já pediu ' . self::MAX_TESTES_DIA . ' mensagens de teste hoje. Tente amanhã.');
         }
         $this->limite->registrar('telegram_teste', $chave);
-        if ($this->acompanhamento->lista($uid) === []) {
-            $texto = "Box Cidadania: tudo certo! Este bot vai mandar os relatórios dos parlamentares que você acompanha.\n\n"
-                . 'Escolha os parlamentares em ' . $this->urlAbsoluta('/acompanhar');
+        if (!$this->temLista($uid)) {
+            $texto = "Box Cidadania: tudo certo! Este bot vai mandar os relatórios do que você acompanha no Box Cidadania.\n\n"
+                . 'Escolha parlamentares ou proposições em ' . $this->urlAbsoluta('/acompanhar');
         } else {
             $assinatura = $this->acompanhamento->assinatura($uid);
             $previa = $this->envio->previa($uid, (string) ($assinatura['frequencia'] ?? 'semanal'));
@@ -132,6 +132,11 @@ final class TelegramController
             $codigo = Log::erro('teste do Telegram', $e);
             throw new \DomainException("Não conseguimos enviar agora (código {$codigo}).");
         }
+    }
+
+    private function temLista(int $uid): bool
+    {
+        return $this->acompanhamento->lista($uid) !== [] || $this->acompanhamento->listaProposicoes($uid) !== [];
     }
 
     private function urlAbsoluta(string $caminho): string

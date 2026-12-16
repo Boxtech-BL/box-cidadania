@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace BoxCidadania\Http;
 
+use BoxCidadania\Acompanhamento\Acompanhamento;
 use BoxCidadania\Auth\ErroValidacao;
 use BoxCidadania\Parlamentares\VotacoesDoDia;
 use BoxCidadania\Pauta\PautaSemana;
@@ -23,6 +24,7 @@ final class VotacaoController
         private string $prefixo,
         private PautaSemana $pauta,
         private VotacoesDoDia $votacoesDoDia,
+        private ?Acompanhamento $acompanhamento = null,
     ) {
     }
 
@@ -69,7 +71,11 @@ final class VotacaoController
         }
         $usuario = $this->paginas->usuarioAtual();
         $votacoes = $this->votacao->votacoesOficiais((int) $ficha['id']);
-        $dados = ['p' => $ficha, 'votacoes' => $votacoes, 'meuVoto' => null, 'meuVotoDepois' => false, 'consulta' => null];
+        $dados = ['p' => $ficha, 'votacoes' => $votacoes, 'meuVoto' => null, 'meuVotoDepois' => false, 'consulta' => null,
+            'acompanhando' => $this->acompanhamento === null ? null : false];
+        if ($usuario !== null && $this->acompanhamento !== null) {
+            $dados['acompanhando'] = $this->acompanhamento->acompanhaProposicao((int) $usuario['id'], (int) $ficha['id']);
+        }
 
         if ($usuario !== null) {
             $registro = $this->votacao->meuVoto((int) $usuario['id'], (int) $ficha['id']);

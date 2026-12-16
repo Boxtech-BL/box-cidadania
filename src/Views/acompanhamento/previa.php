@@ -1,7 +1,7 @@
 <?php
 use BoxCidadania\Acompanhamento\Periodo;
 
-/** @var array{periodo: Periodo, itens: list<array<string, mixed>>, assunto: string, texto: string} $previa @var string $frequencia @var bool $temLista */
+/** @var array{periodo: Periodo, itens: list<array<string, mixed>>, proposicoes: list<array<string, mixed>>, novidade: bool, assunto: string, texto: string} $previa @var string $frequencia @var bool $temLista */
 $titulo = 'Prévia do relatório';
 ?>
 <h1><?= e($titulo) ?></h1>
@@ -17,7 +17,7 @@ $titulo = 'Prévia do relatório';
   <button type="submit" class="botao">Ver</button>
 </form>
 <?php if (!$temLista): ?>
-  <p class="vazio">Escolha ao menos um parlamentar para ver o relatório.</p>
+  <p class="vazio">Escolha ao menos um parlamentar ou uma proposição para ver o relatório.</p>
 <?php else: ?>
   <p class="nota">Assunto: <?= e($previa['assunto']) ?></p>
   <pre class="previa-email"><?= e($previa['texto']) ?></pre>

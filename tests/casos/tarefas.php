@@ -81,3 +81,9 @@ Testes::add('tarefas: diagnóstico do SMTP e busca de erro pelo código, com e-m
     afirmar(str_contains($r->corpo, 'm***@exemplo.com') && !str_contains($r->corpo, 'maria.silva'), $r->corpo);
     afirmar(str_contains($app->atender(new Request('GET', '/tarefas/erro', ['codigo' => '../etc'], [], '1.1.1.1', $cab))->corpo, 'não encontrado'));
 });
+
+Testes::add('smtp: a porta decide entre SSL direto e STARTTLS', function () {
+    igual('tls', \BoxCidadania\Mail\SmtpMailer::criptografiaDaPorta(587, 'ssl'), '587 com ssl no .env');
+    igual('ssl', \BoxCidadania\Mail\SmtpMailer::criptografiaDaPorta(465, 'tls'));
+    igual('tls', \BoxCidadania\Mail\SmtpMailer::criptografiaDaPorta(2525, 'tls'));
+});

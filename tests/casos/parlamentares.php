@@ -135,7 +135,7 @@ Testes::add('parlamentares: presença pela mesma regra nas duas casas', function
     Presenca::recalcular($pdo, 'camara', new DateTimeImmutable('2026-12-15'));
     $c = $pdo->query("SELECT id, presenca_votacoes, presenca_presente, presenca_justificadas FROM parlamentares WHERE casa = 'camara' ORDER BY id")->fetchAll(PDO::FETCH_NUM);
     igual([2, 3, 2, 0], $c[0], 'deputado em exercício');
-    igual([3, null, null, null], $c[1], 'sem períodos em exercício a presença fica nula');
+    igual([3, 3, 1, 0], $c[1], 'sem períodos: estimada do primeiro voto (03/11) até hoje');
     igual([4, null, null, null], $c[2], 'fora de exercício não é calculado');
 
     $p = $pdo->query("SELECT * FROM parlamentares WHERE casa = 'senado' AND id = 1")->fetch();

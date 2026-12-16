@@ -18,7 +18,8 @@ use PDO;
  *   presença = presente / votações.
  *
  * Votações secretas e simbólicas não entram, porque não têm registro individual.
- * Sem os períodos em exercício (cadastro ainda não consultado), a presença fica nula.
+ * Sem os períodos em exercício (cadastro da Câmara ainda não consultado), a presença é estimada do primeiro voto
+ * registrado na legislatura até hoje; sem nenhum voto registrado, fica nula. O cadastro corrige depois.
  */
 final class Presenca
 {
@@ -59,6 +60,9 @@ final class Presenca
             ), par AS (
                 SELECT p.id, EXISTS (SELECT 1 FROM parlamentares_exercicios e WHERE e.casa = p.casa AND e.parlamentar_id = p.id) AS tem_periodo
                 FROM parlamentares p WHERE p.casa = ? AND p.em_exercicio
+            ), primeiro AS (
+                SELECT vp.parlamentar_id AS pid, min(v.dia) AS dia FROM votos_parlamentares vp
+                JOIN vot v ON v.id = vp.votacao_id WHERE vp.casa = ? GROUP BY vp.parlamentar_id
             ), esperadas AS (
                 SELECT e.parlamentar_id AS pid, v.id AS vid
                 FROM parlamentares_exercicios e JOIN par ON par.id = e.parlamentar_id
@@ -68,6 +72,11 @@ final class Presenca
                 SELECT vp.parlamentar_id, vp.votacao_id FROM votos_parlamentares vp
                 JOIN vot v ON v.id = vp.votacao_id JOIN par ON par.id = vp.parlamentar_id
                 WHERE vp.casa = ?
+                UNION
+                -- Sem os períodos em exercício (cadastro da Câmara ainda não consultado): estimativa a partir do
+                -- primeiro voto registrado na legislatura até hoje. O cadastro corrige na rodada em que chegar.
+                SELECT pv.pid, v.id FROM primeiro pv JOIN par ON par.id = pv.pid AND NOT par.tem_periodo
+                JOIN vot v ON v.dia >= pv.dia
             ), cont AS (
                 SELECT x.pid, count(*) AS total,
                     count(*) FILTER (WHERE vp.voto IN ({$presentes}) OR vp.voto LIKE 'presidente%') AS presentes,
@@ -77,16 +86,16 @@ final class Presenca
                 GROUP BY x.pid
             )
             UPDATE parlamentares p SET
-                presenca_desde = CASE WHEN par.tem_periodo THEN ?::date END,
-                presenca_votacoes = CASE WHEN par.tem_periodo THEN COALESCE(c.total, 0) END,
-                presenca_presente = CASE WHEN par.tem_periodo THEN COALESCE(c.presentes, 0) END,
-                presenca_justificadas = CASE WHEN par.tem_periodo THEN COALESCE(c.justificadas, 0) END,
+                presenca_desde = CASE WHEN par.tem_periodo THEN ?::date ELSE pv.dia END,
+                presenca_votacoes = CASE WHEN par.tem_periodo OR pv.pid IS NOT NULL THEN COALESCE(c.total, 0) END,
+                presenca_presente = CASE WHEN par.tem_periodo OR pv.pid IS NOT NULL THEN COALESCE(c.presentes, 0) END,
+                presenca_justificadas = CASE WHEN par.tem_periodo OR pv.pid IS NOT NULL THEN COALESCE(c.justificadas, 0) END,
                 presenca_calculada_em = now()
-            FROM par LEFT JOIN cont c ON c.pid = par.id
+            FROM par LEFT JOIN cont c ON c.pid = par.id LEFT JOIN primeiro pv ON pv.pid = par.id
             WHERE p.casa = ? AND p.id = par.id
-            RETURNING par.tem_periodo";
+            RETURNING par.tem_periodo OR pv.pid IS NOT NULL";
         $stmt = $pdo->prepare($sql);
-        $stmt->execute([$casa, $desde, $casa, $casa, $casa, self::JUSTIFICADA, $casa, $desde, $casa]);
+        $stmt->execute([$casa, $desde, $casa, $casa, $casa, $casa, self::JUSTIFICADA, $casa, $desde, $casa]);
         $linhas = $stmt->fetchAll(PDO::FETCH_COLUMN);
         return [
             'parlamentares' => count($linhas),

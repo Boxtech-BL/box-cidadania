@@ -7,5 +7,5 @@
     <li><strong>Ausência justificada:</strong> licença, missão oficial ou atividade parlamentar fora do plenário. Só o Senado publica essas justificativas; na Câmara toda ausência aparece sem justificativa.</li>
     <li><strong>Presença</strong> = votações em que esteve presente ÷ votações nominais no período.</li>
   </ul>
-  <p class="nota">Entram as votações nominais de projetos acompanhados pelo app (PL, PEC, PLP, MPV, PDL e PLV). Votações simbólicas e secretas não registram cada parlamentar e ficam fora. O número não é o índice oficial de presença das casas, que conta presença nas sessões.</p>
+  <p class="nota">Entram as votações nominais de projetos acompanhados pelo app (PL, PEC, PLP, MPV, PDL e PLV). Votações simbólicas e secretas não registram cada parlamentar e ficam fora. Enquanto o app ainda não consultou na Câmara os períodos em exercício de um deputado, a conta começa no primeiro voto registrado dele na legislatura (estimativa, corrigida automaticamente depois). O número não é o índice oficial de presença das casas, que conta presença nas sessões.</p>
 </details>

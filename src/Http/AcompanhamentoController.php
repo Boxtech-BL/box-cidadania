@@ -134,8 +134,8 @@ final class AcompanhamentoController
                 $this->envio->enviarTeste($uid, (string) $u['email'], (string) ($assinatura['frequencia'] ?? 'semanal'));
                 $this->sessao->aviso('Enviamos o relatório para ' . $u['email'] . '. Se não chegar em alguns minutos, olhe a caixa de spam.');
             } catch (\Throwable $e) {
-                \BoxCidadania\Support\Log::erro('envio de teste do relatório', $e);
-                $this->sessao->aviso('Não conseguimos enviar o e-mail agora. Tente de novo mais tarde.');
+                $codigo = \BoxCidadania\Support\Log::erro('envio de teste do relatório', $e);
+                $this->sessao->aviso("Não conseguimos enviar o e-mail agora (código {$codigo}). Tente de novo mais tarde.");
             }
         }
         return $this->ir('/acompanhar/previa');

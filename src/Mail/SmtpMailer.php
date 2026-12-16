@@ -92,6 +92,87 @@ final class SmtpMailer implements Mailer
         }
     }
 
+    /**
+     * Diagnóstico sem enviar nada: conecta, EHLO, (STARTTLS), AUTH e MAIL FROM/RCPT TO com o próprio
+     * remetente, depois RSET e QUIT. Devolve cada passo com a resposta do servidor (sem a senha).
+     * @return list<string>
+     */
+    public function diagnosticar(): array
+    {
+        $passos = [sprintf('config: host=%s porta=%d criptografia=%s usuario=%s senha=%s remetente=%s',
+            $this->host, $this->porta, $this->criptografia, $this->usuario === '' ? '(vazio)' : $this->usuario,
+            $this->senha === '' ? '(vazia)' : '(definida, ' . strlen($this->senha) . ' caracteres)', $this->remetente)];
+        $ip = gethostbyname($this->host);
+        $passos[] = 'dns: ' . $this->host . ' -> ' . $ip;
+        $endereco = ($this->criptografia === 'ssl' ? 'ssl://' : 'tcp://') . $this->host . ':' . $this->porta;
+        $inicio = microtime(true);
+        $conexao = @stream_socket_client($endereco, $erroNum, $erroMsg, 20);
+        if ($conexao === false) {
+            $passos[] = sprintf('conexão: FALHOU em %.1fs (%d) %s', microtime(true) - $inicio, $erroNum, $erroMsg ?: (error_get_last()['message'] ?? ''));
+            return $passos;
+        }
+        $passos[] = sprintf('conexão: ok em %.1fs', microtime(true) - $inicio);
+        $this->conexao = $conexao;
+        stream_set_timeout($conexao, 20);
+        $dominio = (string) (parse_url((string) Env::get('APP_URL', 'http://localhost'), PHP_URL_HOST) ?: 'localhost');
+        $etapas = [[null, 220, 'saudação']];
+        $etapas[] = ["EHLO {$dominio}", 250, 'EHLO'];
+        if ($this->criptografia === 'tls') {
+            $etapas[] = ['STARTTLS', 220, 'STARTTLS'];
+        }
+        try {
+            foreach ($etapas as [$linha, $esperado, $nome]) {
+                if ($linha !== null) {
+                    fwrite($conexao, $linha . "\r\n");
+                }
+                $passos[] = $nome . ': ' . $this->resposta($esperado);
+            }
+            if ($this->criptografia === 'tls') {
+                if (!stream_socket_enable_crypto($conexao, true, STREAM_CRYPTO_METHOD_TLS_CLIENT)) {
+                    $passos[] = 'TLS: FALHOU';
+                    return $passos;
+                }
+                fwrite($conexao, "EHLO {$dominio}\r\n");
+                $passos[] = 'EHLO após TLS: ' . $this->resposta(250);
+            }
+            if ($this->usuario !== '') {
+                foreach ([['AUTH LOGIN', 334, 'AUTH LOGIN'], [base64_encode($this->usuario), 334, 'usuário'],
+                          [base64_encode($this->senha), 235, 'senha']] as [$linha, $esperado, $nome]) {
+                    fwrite($conexao, $linha . "\r\n");
+                    $passos[] = $nome . ': ' . $this->resposta($esperado);
+                }
+            }
+            foreach ([["MAIL FROM:<{$this->remetente}>", 250, 'MAIL FROM'], ["RCPT TO:<{$this->remetente}>", 250, 'RCPT TO (o próprio remetente)'],
+                      ['RSET', 250, 'RSET'], ['QUIT', 221, 'QUIT']] as [$linha, $esperado, $nome]) {
+                fwrite($conexao, $linha . "\r\n");
+                $passos[] = $nome . ': ' . $this->resposta($esperado);
+            }
+        } catch (\RuntimeException $e) {
+            $passos[] = 'PAROU: ' . $e->getMessage();
+        } finally {
+            fclose($conexao);
+            $this->conexao = null;
+        }
+        return $passos;
+    }
+
+    /** Lê a resposta e devolve "ok (código texto)"; lança se o código não for o esperado. */
+    private function resposta(int $esperado): string
+    {
+        $texto = '';
+        while (($linha = fgets($this->conexao, 515)) !== false) {
+            $texto .= $linha;
+            if (strlen($linha) < 4 || $linha[3] === ' ') {
+                break;
+            }
+        }
+        $texto = trim((string) preg_replace('/\s+/', ' ', $texto));
+        if ((int) substr($texto, 0, 3) !== $esperado) {
+            throw new \RuntimeException("esperava {$esperado}, veio: " . ($texto === '' ? '(nada, conexão encerrada ou tempo esgotado)' : $texto));
+        }
+        return 'ok (' . mb_substr($texto, 0, 160) . ')';
+    }
+
     /** @param int|list<int> $esperado */
     private function comando(string $linha, int|array $esperado): void
     {

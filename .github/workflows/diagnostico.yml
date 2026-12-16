@@ -1,0 +1,41 @@
+# Diagnóstico no servidor, sem alterar nada: Actions > Diagnóstico > Run workflow.
+#   smtp: testa o SMTP passo a passo (conexão, EHLO, login, remetente) sem enviar e-mail; a senha nunca aparece.
+#   erro: mostra o registro de um erro pelo código que a página exibiu (e-mails mascarados).
+# Usa a mesma CRON_CHAVE da "Coleta agendada". O repositório é público: a saída não traz senha nem e-mail de usuário.
+name: Diagnóstico
+
+on:
+  workflow_dispatch:
+    inputs:
+      tarefa:
+        description: 'O que verificar'
+        type: choice
+        options: [smtp, erro]
+        default: smtp
+      codigo:
+        description: 'Código do erro (8 letras/números), para a tarefa erro'
+        required: false
+        default: ''
+
+jobs:
+  diagnosticar:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      CHAVE: ${{ secrets.CRON_CHAVE }}
+      URL: ${{ vars.CIDADANIA_URL || 'https://www.boxtech.com.br/cidadania' }}
+      TAREFA: ${{ inputs.tarefa }}
+      CODIGO: ${{ inputs.codigo }}
+    steps:
+      - name: Consultar o servidor
+        run: |
+          if [ -z "$CHAVE" ]; then echo "::error::CRON_CHAVE não chegou ao workflow."; exit 1; fi
+          caminho="tarefas/$TAREFA"
+          if [ "$TAREFA" = erro ]; then
+            case "$CODIGO" in (*[!a-f0-9]*|'') echo "::error::Informe o código do erro (8 caracteres, 0-9 e a-f)."; exit 1 ;; esac
+            caminho="$caminho?codigo=$CODIGO"
+          fi
+          codigo=$(curl -sS -o resposta.txt -w '%{http_code}' --max-time 120 \
+            -H "X-Cron-Chave: $CHAVE" -A 'BoxCidadania-agendador/1.0' "$URL/$caminho" || echo 000)
+          cat resposta.txt; echo; echo "HTTP $codigo"
+          [ "$codigo" = 200 ] || exit 1

@@ -26,8 +26,11 @@ final class CargaHistorica
 {
     public const INICIO_PADRAO = '2021-12-01';
     public const SEM_EMENTA = '(ementa não informada)';
-    /** Um dia que a API recusa (4xx) esse número de vezes seguidas é pulado e anotado em totais.dias_pulados. */
+    /** Uma votação (ou a lista do dia) que a API recusa (4xx) esse número de vezes seguidas é pulada e anotada em totais. */
     public const TENTATIVAS_POR_DIA = 3;
+
+    /** Votação da lista do dia que está sendo completada (para saber o que pular se a API a recusar). */
+    private ?int $posicao = null;
 
     /** @param array<string, FonteHistorica> $fontes casa => fonte */
     public function __construct(
@@ -81,10 +84,16 @@ final class CargaHistorica
         $erro = null;
 
         try {
-            while ($dia <= $fim && microtime(true) < $limite) {
-                $resumo = $this->processarDia($casa, $fonte, $dia, $totais);
+            // Cada chamada avança ao menos uma votação, mesmo que o tempo já tenha acabado.
+            $primeira = true;
+            while ($dia <= $fim && ($primeira || microtime(true) < $limite)) {
+                $primeira = false;
+                [$completo, $resumo] = $this->processarDia($casa, $fonte, $dia, $limite, $totais);
                 foreach ($resumo as $k => $n) {
                     $nestaChamada[$k] = ($nestaChamada[$k] ?? 0) + $n;
+                }
+                if (!$completo) {
+                    break; // o tempo acabou no meio do dia: a próxima chamada continua da votação seguinte
                 }
                 $dia = $dia->modify('+1 day');
                 $nestaChamada['dias']++;
@@ -99,13 +108,22 @@ final class CargaHistorica
             $codigo = Log::erro("carga histórica {$casa} {$dia->format('Y-m-d')}", $e);
             $erro = "{$dia->format('Y-m-d')}: " . mb_substr($e->getMessage(), 0, 500) . " ({$codigo})";
             $recusado = $e instanceof ErroApi && preg_match('/^HTTP 4\d\d /', $e->getMessage());
-            $tentativas = ($totais['falhas_no_dia']['dia'] ?? null) === $dia->format('Y-m-d') ? ($totais['falhas_no_dia']['n'] ?? 0) + 1 : 1;
-            $totais['falhas_no_dia'] = ['dia' => $dia->format('Y-m-d'), 'n' => $tentativas];
+            // Onde falhou: a votação que estava sendo completada ou, sem ela, a lista do dia.
+            $ponto = $dia->format('Y-m-d') . ($this->posicao !== null ? '#' . $this->posicao : '');
+            $tentativas = ($totais['falhas_no_dia']['ponto'] ?? null) === $ponto ? ($totais['falhas_no_dia']['n'] ?? 0) + 1 : 1;
+            $totais['falhas_no_dia'] = ['ponto' => $ponto, 'n' => $tentativas];
             if ($recusado && $tentativas >= self::TENTATIVAS_POR_DIA) {
-                $totais['dias_pulados'][] = $dia->format('Y-m-d');
                 unset($totais['falhas_no_dia']);
-                $dia = $dia->modify('+1 day');
-                $erro .= ' (dia pulado)';
+                if ($this->posicao !== null) {
+                    $totais['votacoes_puladas'][] = $ponto;
+                    $totais['parcial'] = ['dia' => $dia->format('Y-m-d'), 'feitas' => $this->posicao + 1];
+                    $erro .= ' (votação pulada)';
+                } else {
+                    $totais['dias_pulados'][] = $dia->format('Y-m-d');
+                    unset($totais['parcial']);
+                    $dia = $dia->modify('+1 day');
+                    $erro .= ' (dia pulado)';
+                }
             }
             $this->pdo->prepare('UPDATE carga_historica SET proximo_dia = ?, totais = ?, ultimo_erro = ?, atualizada_em = now() WHERE casa = ?')
                 ->execute([$dia->format('Y-m-d'), json_encode($totais), $erro, $casa]);
@@ -147,38 +165,61 @@ final class CargaHistorica
     }
 
     /**
-     * @param array<string, int> $totais acumulado da carga, atualizado aqui
-     * @return array<string, int>
+     * Grava as votações de um dia, uma transação por votação, guardando em totais.parcial quantas já foram.
+     * Um dia cheio (até 100 votações na Câmara, cada uma com 3 chamadas à API) passa do tempo de uma chamada:
+     * aí para no meio e a próxima chamada continua da votação seguinte. Sempre grava pelo menos uma.
+     * @param array<string, mixed> $totais acumulado da carga, atualizado aqui
+     * @return array{0: bool, 1: array<string, int>} [dia completo, resumo desta chamada]
      */
-    private function processarDia(string $casa, FonteHistorica $fonte, \DateTimeImmutable $dia, array &$totais): array
+    private function processarDia(string $casa, FonteHistorica $fonte, \DateTimeImmutable $dia, float $limite, array &$totais): array
     {
         $principais = static fn (array $materias): array => array_values(array_filter(
             $materias,
             static fn (array $m): bool => Materias::principal((string) $m['tipo']),
         ));
-        // As chamadas à API acontecem antes da transação; a gravação do dia é toda de uma vez.
-        $votacoes = $fonte->votacoesDoDia($dia, static fn (array $materias): bool => $principais($materias) !== []);
-        $agora = $this->relogio->agora();
+        $interessa = static fn (array $materias): bool => $principais($materias) !== [];
+        $resumo = ['votacoes' => 0, 'nominais' => 0, 'votos' => 0, 'proposicoes_novas' => 0];
+        $diaTexto = $dia->format('Y-m-d');
 
-        return Transacao::executar($this->pdo, function () use ($casa, $dia, $votacoes, $principais, $agora, &$totais): array {
-            $resumo = ['votacoes' => 0, 'nominais' => 0, 'votos' => 0, 'itens_votados' => 0, 'proposicoes_novas' => 0];
-            foreach ($votacoes as $v) {
-                $materia = $principais($v['materias'] ?? [])[0] ?? null;
-                if ($materia === null) {
-                    continue;
+        $this->posicao = null;
+        $lista = $fonte->votacoesListadas($dia);
+        $inicio = ($totais['parcial']['dia'] ?? null) === $diaTexto ? (int) $totais['parcial']['feitas'] : 0;
+
+        for ($i = $inicio; $i < count($lista); $i++) {
+            if ($i > $inicio && microtime(true) >= $limite) {
+                return [false, $resumo];
+            }
+            $this->posicao = $i;
+            // A chamada à API acontece antes da transação.
+            $v = $fonte->completarVotacao($lista[$i], $dia, $interessa);
+            $agora = $this->relogio->agora();
+            Transacao::executar($this->pdo, function () use ($casa, $v, $i, $diaTexto, $principais, $agora, &$totais, &$resumo): void {
+                $parcial = ['votacoes' => 0, 'nominais' => 0, 'votos' => 0, 'itens_votados' => 0, 'proposicoes_novas' => 0];
+                $materia = $v !== null ? ($principais($v['materias'] ?? [])[0] ?? null) : null;
+                if ($materia !== null) {
+                    $proposicaoId = $this->garantirProposicao($casa, $materia, $parcial);
+                    ColetorResultados::gravarVotacao($this->pdo, $casa, $v['evento_id'] ?? null, $v, $proposicaoId, $agora, $parcial, true);
                 }
-                $proposicaoId = $this->garantirProposicao($casa, $materia, $resumo);
-                ColetorResultados::gravarVotacao($this->pdo, $casa, $v['evento_id'] ?? null, $v, $proposicaoId, $agora, $resumo, true);
-            }
-            unset($resumo['itens_votados'], $totais['falhas_no_dia']);
-            $totais['dias'] = ($totais['dias'] ?? 0) + 1;
-            foreach ($resumo as $k => $n) {
-                $totais[$k] = ($totais[$k] ?? 0) + $n;
-            }
-            $this->pdo->prepare('UPDATE carga_historica SET proximo_dia = ?::date + 1, totais = ?, ultimo_erro = NULL, atualizada_em = now()
-                WHERE casa = ?')->execute([$dia->format('Y-m-d'), json_encode($totais), $casa]);
-            return $resumo;
-        });
+                unset($parcial['itens_votados']);
+                foreach ($parcial as $k => $n) {
+                    $totais[$k] = ($totais[$k] ?? 0) + $n;
+                    $resumo[$k] += $n;
+                }
+                if (($totais['falhas_no_dia']['ponto'] ?? null) === "{$diaTexto}#{$i}") {
+                    unset($totais['falhas_no_dia']);
+                }
+                $totais['parcial'] = ['dia' => $diaTexto, 'feitas' => $i + 1];
+                $this->pdo->prepare('UPDATE carga_historica SET totais = ?, ultimo_erro = NULL, atualizada_em = now() WHERE casa = ?')
+                    ->execute([json_encode($totais), $casa]);
+            });
+        }
+
+        $this->posicao = null;
+        unset($totais['parcial'], $totais['falhas_no_dia']);
+        $totais['dias'] = ($totais['dias'] ?? 0) + 1;
+        $this->pdo->prepare('UPDATE carga_historica SET proximo_dia = ?::date + 1, totais = ?, ultimo_erro = NULL, atualizada_em = now()
+            WHERE casa = ?')->execute([$diaTexto, json_encode($totais), $casa]);
+        return [true, $resumo];
     }
 
     /** @param array<string, mixed> $m matéria @param array<string, int> $resumo */
@@ -213,7 +254,7 @@ final class CargaHistorica
         $stmt->execute([$casa, self::SEM_EMENTA]);
         $feitos = 0;
         foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $p) {
-            if (microtime(true) >= $limite) {
+            if ($feitos > 0 && microtime(true) >= $limite) {
                 break;
             }
             try {

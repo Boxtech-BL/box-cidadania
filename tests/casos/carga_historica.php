@@ -127,9 +127,9 @@ Testes::add('carga histórica: dia com falha na API fica para a próxima chamada
     afirmar(str_starts_with((string) $r['casas']['senado']['erro'], '2026-11-25'), (string) $r['casas']['senado']['erro']);
     igual('2026-11-25', $pdo->query("SELECT proximo_dia FROM carga_historica WHERE casa = 'senado'")->fetchColumn());
 
-    // Sem tempo: não processa nenhum dia, e a próxima chamada continua do mesmo ponto.
+    // Sem tempo: ainda assim avança um passo (aqui, o dia 25 inteiro, que não tem votações).
     $r = (new CargaHistorica($pdo, ['senado' => new SenadoFonte(clienteHistoricoSenado())], relogioEm('2026-11-26 10:00')))->rodar(0);
-    igual('2026-11-25', $r['casas']['senado']['proximo_dia']);
+    igual('2026-11-26', $r['casas']['senado']['proximo_dia']);
     $r = (new CargaHistorica($pdo, ['senado' => new SenadoFonte(clienteHistoricoSenado())], relogioEm('2026-11-26 10:00')))->rodar(60);
     igual(true, $r['concluida']);
     igual(null, $pdo->query("SELECT ultimo_erro FROM carga_historica WHERE casa = 'senado'")->fetchColumn());
@@ -167,4 +167,26 @@ Testes::add('carga histórica: dia que a API recusa 3 vezes seguidas é pulado e
     $r4 = $rodar();
     igual(true, $r4['concluida'], json_encode($r4));
     igual('2026-11-27', $r4['casas']['senado']['proximo_dia']);
+});
+
+Testes::add('carga histórica: dia cheio é gravado aos poucos, uma votação por vez, e continua de onde parou', function (PDO $pdo) {
+    $carga = fn () => new CargaHistorica($pdo, ['camara' => new CamaraFonte(clienteHistoricoCamara())], relogioEm('2026-11-25 10:00'));
+    // Sem tempo: grava só a primeira votação de 24/11 (sempre ao menos uma) e para no meio do dia.
+    $r = $carga()->rodar(0, null, '2026-11-24');
+    $c = $r['casas']['camara'];
+    igual(false, $r['concluida']);
+    igual('2026-11-24', $c['proximo_dia']);
+    igual(['dia' => '2026-11-24', 'feitas' => 1], $c['totais']['parcial']);
+    igual(0, $c['nesta_chamada']['dias']);
+    $antes = (int) $pdo->query("SELECT count(*) FROM votacoes_oficiais WHERE casa = 'camara'")->fetchColumn();
+    afirmar($antes <= 1, "gravou {$antes}");
+
+    for ($n = 0; $n < 10 && !$r['concluida']; $n++) {
+        $r = $carga()->rodar(0);
+    }
+    igual(true, $r['concluida'], json_encode($r));
+    igual(false, isset($r['casas']['camara']['totais']['parcial']));
+    igual(3, $r['casas']['camara']['totais']['votacoes'], 'mesmo total de quando roda de uma vez');
+    igual(3, (int) $pdo->query("SELECT count(*) FROM votacoes_oficiais WHERE casa = 'camara'")->fetchColumn());
+    igual(8, (int) $pdo->query('SELECT count(*) FROM votos_parlamentares')->fetchColumn());
 });

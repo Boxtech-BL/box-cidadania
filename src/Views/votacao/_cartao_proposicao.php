@@ -28,7 +28,7 @@ $abertaItem = !empty($item['aberta']);
           <span class="selo pendente">encerrada</span>
         <?php endif; ?>
       </span>
-      <span class="cartao-sub"><?= e($textoItem) ?></span>
+      <?php if (empty($semPrevia)): ?><span class="cartao-sub"><?= e($textoItem) ?></span><?php endif; ?>
     </summary>
     <div class="cartao-corpo">
       <p><?= e($textoItem) ?></p>

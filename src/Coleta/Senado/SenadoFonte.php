@@ -152,80 +152,77 @@ final class SenadoFonte implements FonteHistorica, FonteTramitacao
 
     /**
      * Carga histórica: usa o serviço novo /votacao (o /plenario/lista/votacao está marcado como descontinuado).
-     * Ele já traz a ementa; os códigos das votações são os mesmos do serviço antigo.
+     * Ele já traz a ementa e os votos; os códigos das votações são os mesmos do serviço antigo.
      */
-    public function votacoesDoDia(\DateTimeImmutable $dia, callable $interessa): array
+    public function votacoesListadas(\DateTimeImmutable $dia): array
     {
         $resposta = $this->http->getJson("{$this->base}/votacao?" . http_build_query([
             'dataInicio' => $dia->format('Y-m-d'),
             'dataFim' => $dia->format('Y-m-d'),
         ]));
-        $votacoes = [];
-        foreach (N::lista($resposta) as $v) {
-            if (!is_array($v)) {
-                continue;
-            }
-            $casaSessao = N::texto($v['casaSessao'] ?? null);
-            if ($casaSessao !== null && $casaSessao !== 'SF') {
-                continue; // sessões do Congresso Nacional
-            }
-            $id = N::texto((string) ($v['codigoSessaoVotacao'] ?? ''));
-            $materia = N::inteiro($v['codigoMateria'] ?? null);
-            if ($id === null || $materia === null) {
-                continue;
-            }
-            $materias = [[
-                'id_externo' => $materia,
-                'tipo' => N::texto($v['sigla'] ?? null) ?? '?',
-                'numero' => N::inteiro($v['numero'] ?? null),
-                'ano' => N::inteiro($v['ano'] ?? null),
-                'ementa' => N::texto($v['ementa'] ?? null),
-            ]];
-            if (!$interessa($materias)) {
-                continue;
-            }
-            $secreta = strtoupper((string) ($v['votacaoSecreta'] ?? 'N')) === 'S';
-            $votos = [];
-            $contagem = ['sim' => 0, 'nao' => 0, 'abstencao' => 0];
-            if (!$secreta) {
-                foreach (N::lista($v['votos'] ?? []) as $vp) {
-                    $cod = is_array($vp) ? N::inteiro($vp['codigoParlamentar'] ?? null) : null;
-                    if ($cod === null) {
-                        continue;
-                    }
-                    $valor = N::voto((string) ($vp['siglaVotoParlamentar'] ?? $vp['descricaoVotoParlamentar'] ?? ''));
-                    if (isset($contagem[$valor])) {
-                        $contagem[$valor]++;
-                    }
-                    $votos[] = [
-                        'parlamentar_id' => $cod,
-                        'nome' => N::texto($vp['nomeParlamentar'] ?? null) ?? '?',
-                        'partido' => N::texto($vp['siglaPartidoParlamentar'] ?? null),
-                        'uf' => N::texto($vp['siglaUFParlamentar'] ?? null),
-                        'voto' => $valor,
-                    ];
-                }
-            }
-            $resultado = N::texto($v['resultadoVotacao'] ?? null);
-            // O serviço novo costuma vir sem os totais: contados pelos votos quando a votação é aberta.
-            $total = static fn (string $campo, string $chave): ?int => N::inteiro($v[$campo] ?? null) ?? ($votos ? $contagem[$chave] : null);
-            $votacoes[] = [
-                'id_externo' => $id,
-                'evento_id' => N::texto((string) ($v['codigoSessao'] ?? '')),
-                'data' => N::dataHora(N::texto($v['dataSessao'] ?? null)) ?? $dia,
-                'descricao' => N::texto($v['descricaoVotacao'] ?? null),
-                'resultado' => self::resultado($resultado),
-                'secreta' => $secreta,
-                'proposicoes' => [$materia],
-                'materias' => $materias,
-                'votos_sim' => $total('totalVotosSim', 'sim'),
-                'votos_nao' => $total('totalVotosNao', 'nao'),
-                'abstencoes' => $total('totalVotosAbstencao', 'abstencao'),
-                'votos' => $votos,
-                'orientacoes' => [],
-            ];
+        return array_values(array_filter(N::lista($resposta), static function ($v): bool {
+            $casaSessao = is_array($v) ? N::texto($v['casaSessao'] ?? null) : 'x';
+            return $casaSessao === null || $casaSessao === 'SF'; // sessões do Congresso Nacional ficam de fora
+        }));
+    }
+
+    public function completarVotacao(array $v, \DateTimeImmutable $dia, callable $interessa): ?array
+    {
+        $id = N::texto((string) ($v['codigoSessaoVotacao'] ?? ''));
+        $materia = N::inteiro($v['codigoMateria'] ?? null);
+        if ($id === null || $materia === null) {
+            return null;
         }
-        return $votacoes;
+        $materias = [[
+            'id_externo' => $materia,
+            'tipo' => N::texto($v['sigla'] ?? null) ?? '?',
+            'numero' => N::inteiro($v['numero'] ?? null),
+            'ano' => N::inteiro($v['ano'] ?? null),
+            'ementa' => N::texto($v['ementa'] ?? null),
+        ]];
+        if (!$interessa($materias)) {
+            return null;
+        }
+        $secreta = strtoupper((string) ($v['votacaoSecreta'] ?? 'N')) === 'S';
+        $votos = [];
+        $contagem = ['sim' => 0, 'nao' => 0, 'abstencao' => 0];
+        if (!$secreta) {
+            foreach (N::lista($v['votos'] ?? []) as $vp) {
+                $cod = is_array($vp) ? N::inteiro($vp['codigoParlamentar'] ?? null) : null;
+                if ($cod === null) {
+                    continue;
+                }
+                $valor = N::voto((string) ($vp['siglaVotoParlamentar'] ?? $vp['descricaoVotoParlamentar'] ?? ''));
+                if (isset($contagem[$valor])) {
+                    $contagem[$valor]++;
+                }
+                $votos[] = [
+                    'parlamentar_id' => $cod,
+                    'nome' => N::texto($vp['nomeParlamentar'] ?? null) ?? '?',
+                    'partido' => N::texto($vp['siglaPartidoParlamentar'] ?? null),
+                    'uf' => N::texto($vp['siglaUFParlamentar'] ?? null),
+                    'voto' => $valor,
+                ];
+            }
+        }
+        $resultado = N::texto($v['resultadoVotacao'] ?? null);
+        // O serviço novo costuma vir sem os totais: contados pelos votos quando a votação é aberta.
+        $total = static fn (string $campo, string $chave): ?int => N::inteiro($v[$campo] ?? null) ?? ($votos ? $contagem[$chave] : null);
+        return [
+            'id_externo' => $id,
+            'evento_id' => N::texto((string) ($v['codigoSessao'] ?? '')),
+            'data' => N::dataHora(N::texto($v['dataSessao'] ?? null)) ?? $dia,
+            'descricao' => N::texto($v['descricaoVotacao'] ?? null),
+            'resultado' => self::resultado($resultado),
+            'secreta' => $secreta,
+            'proposicoes' => [$materia],
+            'materias' => $materias,
+            'votos_sim' => $total('totalVotosSim', 'sim'),
+            'votos_nao' => $total('totalVotosNao', 'nao'),
+            'abstencoes' => $total('totalVotosAbstencao', 'abstencao'),
+            'votos' => $votos,
+            'orientacoes' => [],
+        ];
     }
 
     private static function resultado(?string $resultado): ?string

@@ -140,7 +140,7 @@ final class CamaraFonte implements FonteHistorica, FonteTramitacao
         return $this->montar($lista, $eventoId, $dataSessao, static fn (array $ids, array $materias): bool => $interessa($ids), 3600);
     }
 
-    public function votacoesDoDia(\DateTimeImmutable $dia, callable $interessa): array
+    public function votacoesListadas(\DateTimeImmutable $dia): array
     {
         // Na API, dataFim igual a dataInicio devolve só uma parte do dia (em 03/05/2023, 1 de 6 votações):
         // pede até o dia seguinte e fica só com as votações deste dia.
@@ -156,8 +156,16 @@ final class CamaraFonte implements FonteHistorica, FonteTramitacao
             $this->paginar($url, 0),
             static fn (array $v): bool => substr((string) ($v['data'] ?? $v['dataHoraRegistro'] ?? ''), 0, 10) === $dia->format('Y-m-d'),
         ));
-        return $this->montar($doDia, null, $dia->setTime(12, 0),
-            static fn (array $ids, array $materias): bool => $interessa($materias), 0); // sem cache: são milhares de votações
+        // Ordem estável mesmo se a API empatar no horário.
+        usort($doDia, static fn (array $a, array $b): int => [(string) ($a['dataHoraRegistro'] ?? ''), (string) $a['id']]
+            <=> [(string) ($b['dataHoraRegistro'] ?? ''), (string) $b['id']]);
+        return $doDia;
+    }
+
+    public function completarVotacao(array $item, \DateTimeImmutable $dia, callable $interessa): ?array
+    {
+        return $this->montar([$item], null, $dia->setTime(12, 0),
+            static fn (array $ids, array $materias): bool => $interessa($materias), 0)[0] ?? null; // sem cache: são milhares
     }
 
     /**

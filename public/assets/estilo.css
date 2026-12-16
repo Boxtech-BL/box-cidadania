@@ -289,3 +289,13 @@ section.casa .faixa-casa { margin-bottom: 10px; }
   background: var(--superficie); color: var(--texto); text-decoration: none; }
 .destaque-numero .rotulo { font-size: 14px; color: var(--suave); }
 .destaque-numero strong { font-size: 1.8rem; line-height: 1.2; }
+
+/* Filtros da lista de parlamentares */
+.abas { display: flex; gap: 6px; margin: 0 0 12px; border-bottom: 1px solid var(--borda); }
+.abas a { padding: 8px 14px; text-decoration: none; border-radius: 8px 8px 0 0; color: var(--suave); font-weight: 600; }
+.abas a[aria-current="page"] { color: var(--texto); background: var(--superficie); border: 1px solid var(--borda); border-bottom-color: var(--superficie); margin-bottom: -1px; }
+.posicao { display: inline-block; min-width: 2.2em; font-weight: 800; color: var(--primaria-clara); }
+.selo.voto-sim { background: color-mix(in srgb, var(--sim) 18%, transparent); color: var(--sim); }
+.selo.voto-nao { background: color-mix(in srgb, var(--nao) 16%, transparent); color: var(--nao); }
+.selo.voto-abstencao, .selo.voto-outros { background: var(--painel); border: 1px solid var(--borda); }
+.selo.voto-ausente { background: var(--alerta); }

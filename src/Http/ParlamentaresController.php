@@ -46,20 +46,42 @@ final class ParlamentaresController
         ]);
     }
 
+    /**
+     * Lista com filtros (Casa, estado, partido, votação), rankings de presença e a visão por partido.
+     * Quem entrou na conta e abre a página sem filtros vê o próprio estado.
+     */
     private function doEstado(Request $q): Response
     {
         $usuario = $this->paginas->usuarioAtual();
-        $uf = strtoupper(trim($q->input('uf')));
-        if ($uf === '' && $usuario !== null) {
-            $uf = (string) $usuario['uf'];
+        $consulta = array_map(static fn ($v) => is_string($v) ? $v : '', $q->query);
+        $semFiltro = !array_intersect_key(array_filter($consulta, static fn ($v) => $v !== ''),
+            array_flip(['uf', 'casa', 'partido', 'ordem', 'ver', 'votacao', 'voto', 'pagina', 'todos']));
+        if ($semFiltro && $usuario !== null) {
+            $consulta['uf'] = (string) $usuario['uf'];
         }
-        $valida = (bool) preg_match('/^[A-Z]{2}$/', $uf);
-        $grupos = $valida ? $this->parlamentares->doEstado($uf) : ['senado' => [], 'camara' => []];
-        return $this->paginas->pagina('parlamentares/estado', [
-            'uf' => $valida ? $uf : '',
-            'grupos' => $grupos,
-            'doUsuario' => $usuario !== null && $valida && $uf === $usuario['uf'],
-        ]);
+        $f = $this->parlamentares->filtros($consulta);
+        $votacao = $f['votacao'] ? $this->parlamentares->votacao($f['votacao']) : null;
+        $dados = [
+            'f' => $f,
+            'votacao' => $votacao,
+            'votacoes' => $this->parlamentares->votacoesParaFiltro($votacao ? '' : $f['casa']),
+            'partidos' => $votacao ? $this->parlamentares->partidosNaVotacao($f['votacao']) : $this->parlamentares->partidosEmExercicio(),
+            'doUsuario' => $usuario !== null && $semFiltro,
+            'lista' => null,
+            'votos' => [],
+            'placarPartidos' => [],
+            'porPartido' => [],
+        ];
+        if ($votacao && $f['ver'] === 'partidos') {
+            $dados['placarPartidos'] = $this->parlamentares->partidosNaVotacaoPlacar($f);
+        } elseif ($votacao) {
+            $dados['votos'] = $this->parlamentares->votosNaVotacao($f);
+        } elseif ($f['ver'] === 'partidos') {
+            $dados['porPartido'] = $this->parlamentares->porPartido($f);
+        } else {
+            $dados['lista'] = $this->parlamentares->lista($f, (int) $q->input('pagina', '1'));
+        }
+        return $this->paginas->pagina('parlamentares/estado', $dados);
     }
 
     private function pagina(Request $q): Response

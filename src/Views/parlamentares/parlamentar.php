@@ -98,7 +98,7 @@ $destaques = [
   <h2>Presença nas votações</h2>
   <?php if ($pres['percentual'] !== null): ?>
     <div class="presenca">
-      <p><strong><?= e($pres['percentual']) ?></strong> <span class="nota"><?= e($pres['texto']) ?>, desde <?= e($data($p['presenca_desde'])) ?> (legislatura atual)</span></p></div>
+      <p><strong><?= e($pres['percentual']) ?></strong> <span class="nota"><?= e($pres['texto']) ?>, desde <?= e($data($p['presenca_desde'])) ?><?= (string) $p['presenca_desde'] === \BoxCidadania\Coleta\Presenca::inicioLegislatura(new DateTimeImmutable()) ? ' (legislatura atual)' : ' (primeiro voto registrado; estimativa até o app consultar os períodos em exercício na Câmara)' ?></span></p></div>
   <?php else: ?>
     <p class="vazio">Presença na legislatura atual <?= e($pres['texto']) ?>.</p>
   <?php endif; ?>

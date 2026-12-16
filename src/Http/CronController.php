@@ -136,7 +136,41 @@ final class CronController
                 $linhas[] = 'configuração incompleta: ' . $e->getMessage();
             }
         }
+        $linhas[] = '';
+        $linhas[] = 'DNS do remetente (o que Hotmail/Outlook e Gmail conferem):';
+        $dominio = substr((string) strrchr((string) \BoxCidadania\Support\Env::get('MAIL_FROM', ''), '@'), 1);
+        $linhas = array_merge($linhas, $dominio === '' ? ['  MAIL_FROM sem domínio'] : self::dnsEmail($dominio));
+        $linhas[] = '';
+        $linhas[] = 'Últimos envios (storage/logs/email-*.log):';
+        $envios = \BoxCidadania\Mail\SmtpMailer::ultimosEnvios();
+        $linhas = array_merge($linhas, $envios === [] ? ['  nenhum registrado ainda'] : array_map(static fn ($l) => '  ' . $l, $envios));
         return self::texto(\BoxCidadania\Support\Log::mascarar(implode("\n", $linhas)) . "\n");
+    }
+
+    /** MX, SPF, DMARC e DKIM (seletores comuns) do domínio do remetente. @return list<string> */
+    private static function dnsEmail(string $dominio): array
+    {
+        $txt = static function (string $nome): array {
+            $r = @dns_get_record($nome, DNS_TXT) ?: [];
+            return array_map(static fn ($x) => (string) ($x['txt'] ?? implode('', $x['entries'] ?? [])), $r);
+        };
+        $saida = [];
+        $mx = @dns_get_record($dominio, DNS_MX) ?: [];
+        $saida[] = '  MX: ' . ($mx ? implode(', ', array_map(static fn ($x) => $x['pri'] . ' ' . $x['target'], $mx)) : 'nenhum');
+        $spf = array_values(array_filter($txt($dominio), static fn ($t) => str_starts_with(strtolower($t), 'v=spf1')));
+        $saida[] = '  SPF: ' . ($spf ? implode(' | ', $spf) : 'NENHUM');
+        $dmarc = array_values(array_filter($txt('_dmarc.' . $dominio), static fn ($t) => str_starts_with(strtolower($t), 'v=dmarc1')));
+        $saida[] = '  DMARC: ' . ($dmarc ? implode(' | ', $dmarc) : 'NENHUM');
+        $achou = [];
+        foreach (['default', 'locaweb', 'lw', 'mail', 'dkim', 'selector1', 'selector2', 'k1', 's1', 'google'] as $sel) {
+            $nome = $sel . '._domainkey.' . $dominio;
+            $reg = array_merge($txt($nome), array_map(static fn ($x) => 'CNAME ' . $x['target'], @dns_get_record($nome, DNS_CNAME) ?: []));
+            if ($reg) {
+                $achou[] = $sel . ' = ' . mb_substr(implode(' | ', $reg), 0, 120);
+            }
+        }
+        $saida[] = '  DKIM: ' . ($achou ? implode('; ', $achou) : 'nenhum nos seletores comuns (default, locaweb, mail, dkim, selector1/2, k1, s1)');
+        return $saida;
     }
 
     private function limpeza(): Response

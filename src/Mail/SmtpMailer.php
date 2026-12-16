@@ -54,6 +54,44 @@ final class SmtpMailer implements Mailer
 
     public function enviar(string $para, string $assunto, string $texto, array $cabecalhos = []): void
     {
+        try {
+            $resposta = $this->enviarSmtp($para, $assunto, $texto, $cabecalhos);
+            self::registrar($para, $assunto, 'ok: ' . $resposta);
+        } catch (\Throwable $e) {
+            self::registrar($para, $assunto, 'ERRO: ' . $e->getMessage());
+            throw $e;
+        }
+    }
+
+    /**
+     * Uma linha por e-mail em storage/logs/email-AAAA-MM.log (destinatário mascarado), com a resposta final
+     * do servidor ("queued as ..."), que é o que o suporte da Locaweb pede para rastrear uma mensagem.
+     */
+    private static function registrar(string $para, string $assunto, string $resultado): void
+    {
+        if (!defined('RAIZ')) {
+            return;
+        }
+        $linha = sprintf("[%s] para=%s assunto=%s %s\n", date('c'), \BoxCidadania\Support\Log::mascarar($para),
+            json_encode($assunto, JSON_UNESCAPED_UNICODE), (string) preg_replace('/\s+/', ' ', $resultado));
+        @file_put_contents(RAIZ . '/storage/logs/email-' . date('Y-m') . '.log', $linha, FILE_APPEND | LOCK_EX);
+    }
+
+    /** Últimas linhas do registro de envios (para o diagnóstico). @return list<string> */
+    public static function ultimosEnvios(int $quantos = 20): array
+    {
+        $arquivos = glob(RAIZ . '/storage/logs/email-*.log') ?: [];
+        rsort($arquivos);
+        $linhas = [];
+        foreach (array_slice($arquivos, 0, 2) as $arquivo) {
+            $linhas = array_merge(file($arquivo, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) ?: [], $linhas);
+        }
+        return array_slice($linhas, -$quantos);
+    }
+
+    /** @param array<string, string> $cabecalhos @return string resposta do servidor ao fim do DATA */
+    private function enviarSmtp(string $para, string $assunto, string $texto, array $cabecalhos): string
+    {
         $endereco = ($this->criptografia === 'ssl' ? 'ssl://' : 'tcp://') . $this->host . ':' . $this->porta;
         $conexao = @stream_socket_client($endereco, $erroNum, $erroMsg, 20);
         if ($conexao === false) {
@@ -97,8 +135,13 @@ final class SmtpMailer implements Mailer
             }
             $corpo = chunk_split(base64_encode($texto));
             fwrite($conexao, implode("\r\n", $linhas) . "\r\n\r\n" . $corpo . "\r\n.\r\n");
-            $this->esperar(250);
-            $this->comando('QUIT', 221);
+            $aceito = $this->esperar(250);
+            try {
+                $this->comando('QUIT', 221);
+            } catch (\RuntimeException) {
+                // A mensagem já foi aceita; uma resposta estranha ao QUIT não é falha de envio.
+            }
+            return $aceito;
         } finally {
             fclose($conexao);
             $this->conexao = null;
@@ -194,7 +237,7 @@ final class SmtpMailer implements Mailer
     }
 
     /** @param int|list<int> $esperado */
-    private function esperar(int|array $esperado): void
+    private function esperar(int|array $esperado): string
     {
         $resposta = '';
         while (($linha = fgets($this->conexao, 515)) !== false) {
@@ -207,5 +250,6 @@ final class SmtpMailer implements Mailer
         if (!in_array($codigo, (array) $esperado, true)) {
             throw new \RuntimeException('SMTP: resposta inesperada: ' . trim($resposta));
         }
+        return trim($resposta);
     }
 }

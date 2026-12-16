@@ -8,7 +8,7 @@
   <meta name="theme-color" content="#12355b">
   <link rel="manifest" href="<?= e($url('/manifest.webmanifest')) ?>">
   <link rel="icon" href="<?= e($url('/assets/icone.svg')) ?>" type="image/svg+xml">
-  <link rel="stylesheet" href="<?= e($url('/assets/estilo.css?v=2')) ?>">
+  <link rel="stylesheet" href="<?= e($url('/assets/estilo.css?v=3')) ?>">
   <script src="<?= e($url('/assets/app.js?v=2')) ?>" defer data-base="<?= e($url('')) ?>"></script>
 </head>
 <body>

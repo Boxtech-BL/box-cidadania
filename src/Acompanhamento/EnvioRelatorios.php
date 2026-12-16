@@ -7,6 +7,7 @@ namespace BoxCidadania\Acompanhamento;
 use BoxCidadania\Mail\Mailer;
 use BoxCidadania\Support\Clock;
 use BoxCidadania\Support\Log;
+use BoxCidadania\Telegram\CanalTelegram;
 use PDO;
 
 /**
@@ -18,6 +19,10 @@ use PDO;
  * último período terminado quando ainda não o recebeu. Relatório diário sem nenhuma votação no dia
  * não é enviado. Um envio que falha é tentado de novo na hora seguinte; depois de 3 falhas seguidas
  * o período é pulado. Respeita o máximo de e-mails por hora (RELATORIOS_MAX_POR_HORA).
+ *
+ * Quem cadastrou um bot do Telegram (src/Telegram/) recebe também por lá, ou só por lá. Basta um canal
+ * entregar para o relatório contar como enviado; se o Telegram falha e a pessoa só recebe por ele,
+ * o relatório vai por e-mail naquele período.
  */
 final class EnvioRelatorios
 {
@@ -31,6 +36,7 @@ final class EnvioRelatorios
         private string $urlBase,
         private Clock $relogio = new Clock(),
         private ?string $arquivoTrava = null,
+        private ?CanalTelegram $telegram = null,
     ) {
     }
 
@@ -78,7 +84,8 @@ final class EnvioRelatorios
                 continue;
             }
             try {
-                $this->enviar($uid, (string) $assinatura['email'], $itens, $periodo);
+                $this->enviar($uid, (string) $assinatura['email'], Relatorio::assunto($periodo),
+                    $this->relatorio->texto($itens, $periodo, $this->linkDescadastro($uid)));
                 $this->registrar($uid, $periodo, 'enviado');
                 $this->concluir($uid, $periodo);
                 $resumo['enviados']++;
@@ -122,7 +129,7 @@ final class EnvioRelatorios
     public function enviarTeste(int $usuarioId, string $email, string $frequencia): void
     {
         $previa = $this->previa($usuarioId, $frequencia);
-        $this->enviar($usuarioId, $email, $previa['itens'], $previa['periodo']);
+        $this->mailer->enviar($email, $previa['assunto'], $previa['texto'], $this->cabecalhosDescadastro($usuarioId));
         $this->registrar($usuarioId, $previa['periodo'], 'teste');
     }
 
@@ -131,15 +138,46 @@ final class EnvioRelatorios
         return $this->urlBase . '/acompanhar/descadastrar?u=' . $usuarioId . '&t=' . $this->acompanhamento->tokenDescadastro($usuarioId);
     }
 
-    /** @param list<array<string, mixed>> $itens */
-    private function enviar(int $uid, string $email, array $itens, Periodo $periodo): void
+    /** Entrega por e-mail e/ou Telegram, conforme a escolha do usuário. Lança a falha se nenhum canal entregou. */
+    private function enviar(int $uid, string $email, string $assunto, string $texto): void
+    {
+        $config = $this->telegram?->configuracao($uid);
+        $porTelegram = CanalTelegram::ativo($config);
+        $porEmail = !$porTelegram || (bool) $config['receber_email'];
+        $entregue = false;
+        if ($porTelegram) {
+            try {
+                $this->telegram->enviar($uid, self::textoTelegram($texto));
+                $entregue = true;
+            } catch (\Throwable $e) {
+                Log::erro('relatório pelo Telegram', $e);
+                $this->telegram->registrarFalha($uid, $e);
+                $porEmail = true; // não deixa a pessoa sem o relatório: vai por e-mail desta vez
+            }
+        }
+        if ($porEmail) {
+            try {
+                $this->mailer->enviar($email, $assunto, $texto, $this->cabecalhosDescadastro($uid));
+            } catch (\Throwable $e) {
+                if (!$entregue) {
+                    throw $e; // nenhum canal entregou: tenta de novo na hora seguinte
+                }
+                Log::erro('relatório por e-mail (já entregue pelo Telegram)', $e);
+            }
+        }
+    }
+
+    /** O mesmo texto do e-mail (que já abre com o título do relatório), sem falar em "e-mail". */
+    public static function textoTelegram(string $texto, string $prefixo = ''): string
+    {
+        return ($prefixo !== '' ? $prefixo . "\n\n" : '') . str_replace('Você recebe este e-mail porque', 'Você recebe esta mensagem porque', $texto);
+    }
+
+    /** @return array<string, string> descadastro com um clique pelo próprio programa de e-mail (RFC 8058) */
+    private function cabecalhosDescadastro(int $uid): array
     {
         $link = $this->linkDescadastro($uid);
-        // Descadastro com um clique pelo próprio programa de e-mail (RFC 8058): Gmail e Outlook mostram o botão.
-        $this->mailer->enviar($email, Relatorio::assunto($periodo), $this->relatorio->texto($itens, $periodo, $link), [
-            'List-Unsubscribe' => '<' . $link . '>',
-            'List-Unsubscribe-Post' => 'List-Unsubscribe=One-Click',
-        ]);
+        return ['List-Unsubscribe' => '<' . $link . '>', 'List-Unsubscribe-Post' => 'List-Unsubscribe=One-Click'];
     }
 
     /** @return list<array{0: array<string, mixed>, 1: Periodo}> */

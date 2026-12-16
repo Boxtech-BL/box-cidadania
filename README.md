@@ -80,6 +80,7 @@ Na área logada, o usuário escolhe até 10 deputados federais ou senadores (do 
 - **Prévia e teste**: `/acompanhar/previa` mostra o relatório do último período e envia para o próprio e-mail (até 3 por dia), útil para conferir o SMTP.
 - **Envio**: workflow "Relatórios por e-mail" de hora em hora das 9h às 20h, chamando `/tarefas/relatorios` (mesma `CRON_CHAVE`) em lotes de ~40 s. Só envia para e-mail confirmado. Respeita `RELATORIOS_MAX_POR_HORA` (padrão 200); o que sobra vai na hora seguinte. Falha de SMTP é tentada de novo na hora seguinte e, depois de 3 falhas, o período é pulado. Cada envio fica em `acompanhamento_envios` (apagado após 180 dias).
 - Tabelas: `acompanhamento_assinaturas`, `acompanhamentos` e `acompanhamento_envios` (migration 011), todas apagadas junto com a conta.
+- **Telegram** (`/acompanhar/telegram`, roteiro público em `/telegram`): o cidadão cria o próprio bot no @BotFather e cadastra o token; o app confere com `getMe` e descobre o chat pelo `/start` que a pessoa mandou ao bot (`getUpdates`), ou aceita o chat_id digitado. O token fica cifrado com AES-256-GCM (chave derivada da `PSEUDONYM_KEY`, `src/Support/Cifra.php`) e nunca volta para a tela. O relatório vai pelo Telegram e por e-mail, ou só pelo Telegram; se o Telegram falhar, aquele período vai por e-mail, e depois de 5 falhas seguidas o Telegram é pausado. Botão de teste manda a prévia (até 5 por dia). Tabela `acompanhamento_telegram` (migration 012). O servidor precisa alcançar `api.telegram.org` por HTTPS.
 
 ### Estatísticas (`/estatisticas`)
 

@@ -256,6 +256,8 @@ section.votar { border-left: 5px solid var(--destaque); }
 .previa-email { white-space: pre-wrap; background: var(--painel); border: 1px solid var(--borda); border-radius: 8px; padding: 12px; font-size: 14px; overflow-x: auto; }
 .acompanhar { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin: 0 0 12px; }
 .acompanhar .botao { margin-top: 0; }
+.acompanhadas { list-style: none; padding: 0; margin: 0; display: grid; gap: 10px; }
+.acompanhadas li { background: var(--painel); border-radius: 10px; padding: 10px; }
 .presenca-dia { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; margin: 14px 0 6px; }
 .presenca-dia p { margin: 0; }
 

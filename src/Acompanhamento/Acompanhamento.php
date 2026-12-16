@@ -6,16 +6,18 @@ namespace BoxCidadania\Acompanhamento;
 
 use BoxCidadania\Support\Clock;
 use BoxCidadania\Support\Pseudonimo;
+use BoxCidadania\Votacao\Materias;
 use BoxCidadania\Votacao\VotacaoService;
 use PDO;
 
 /**
- * Quem o usuário acompanha e com que frequência recebe o relatório.
- * A assinatura nasce no primeiro parlamentar escolhido (semanal por padrão) e some no descadastro.
+ * Quem e o que o usuário acompanha (parlamentares e proposições) e com que frequência recebe o relatório.
+ * A assinatura nasce no primeiro parlamentar ou proposição escolhidos (semanal por padrão) e some no descadastro.
  */
 final class Acompanhamento
 {
     public const MAXIMO = 10;
+    public const MAXIMO_PROPOSICOES = 20;
 
     public function __construct(private PDO $pdo, private Pseudonimo $pseudonimo, private Clock $relogio = new Clock())
     {
@@ -62,11 +64,60 @@ final class Acompanhamento
         if (count($this->lista($usuarioId)) >= self::MAXIMO) {
             throw new \DomainException('Você já acompanha ' . self::MAXIMO . ' parlamentares, o máximo. Remova um para incluir outro.');
         }
+        $agora = $this->garantirAssinatura($usuarioId);
+        $this->pdo->prepare('INSERT INTO acompanhamentos (usuario_id, casa, parlamentar_id, criado_em) VALUES (?, ?, ?, ?)
+            ON CONFLICT DO NOTHING')->execute([$usuarioId, $casa, $id, $agora]);
+    }
+
+    /** @return string o horário usado */
+    private function garantirAssinatura(int $usuarioId): string
+    {
         $agora = $this->relogio->agora()->format(DATE_ATOM);
         $this->pdo->prepare('INSERT INTO acompanhamento_assinaturas (usuario_id, criado_em, atualizado_em) VALUES (?, ?, ?)
             ON CONFLICT (usuario_id) DO NOTHING')->execute([$usuarioId, $agora, $agora]);
-        $this->pdo->prepare('INSERT INTO acompanhamentos (usuario_id, casa, parlamentar_id, criado_em) VALUES (?, ?, ?, ?)
-            ON CONFLICT DO NOTHING')->execute([$usuarioId, $casa, $id, $agora]);
+        return $agora;
+    }
+
+    /** @return list<array<string, mixed>> proposições acompanhadas, na ordem em que foram escolhidas */
+    public function listaProposicoes(int $usuarioId): array
+    {
+        $stmt = $this->pdo->prepare('SELECT p.id, p.casa, p.tipo, p.numero, p.ano, p.ementa, p.situacao_tramitacao, p.desfecho
+            FROM acompanhamentos_proposicoes a JOIN proposicoes p ON p.id = a.proposicao_id
+            WHERE a.usuario_id = ? ORDER BY a.criado_em, p.id');
+        $stmt->execute([$usuarioId]);
+        return $stmt->fetchAll(PDO::FETCH_ASSOC);
+    }
+
+    public function acompanhaProposicao(int $usuarioId, int $proposicaoId): bool
+    {
+        $stmt = $this->pdo->prepare('SELECT 1 FROM acompanhamentos_proposicoes WHERE usuario_id = ? AND proposicao_id = ?');
+        $stmt->execute([$usuarioId, $proposicaoId]);
+        return (bool) $stmt->fetchColumn();
+    }
+
+    /** @throws \DomainException com a mensagem para o usuário */
+    public function adicionarProposicao(int $usuarioId, int $proposicaoId): void
+    {
+        $existe = $this->pdo->prepare('SELECT 1 FROM proposicoes WHERE id = ? AND ' . Materias::sql('tipo'));
+        $existe->execute([$proposicaoId]);
+        if (!$existe->fetchColumn()) {
+            throw new \DomainException('Proposição não encontrada.');
+        }
+        if ($this->acompanhaProposicao($usuarioId, $proposicaoId)) {
+            return;
+        }
+        if (count($this->listaProposicoes($usuarioId)) >= self::MAXIMO_PROPOSICOES) {
+            throw new \DomainException('Você já acompanha ' . self::MAXIMO_PROPOSICOES . ' proposições, o máximo. Remova uma para incluir outra.');
+        }
+        $agora = $this->garantirAssinatura($usuarioId);
+        $this->pdo->prepare('INSERT INTO acompanhamentos_proposicoes (usuario_id, proposicao_id, criado_em) VALUES (?, ?, ?)
+            ON CONFLICT DO NOTHING')->execute([$usuarioId, $proposicaoId, $agora]);
+    }
+
+    public function removerProposicao(int $usuarioId, int $proposicaoId): void
+    {
+        $this->pdo->prepare('DELETE FROM acompanhamentos_proposicoes WHERE usuario_id = ? AND proposicao_id = ?')
+            ->execute([$usuarioId, $proposicaoId]);
     }
 
     public function remover(int $usuarioId, string $casa, int $id): void
@@ -105,7 +156,7 @@ final class Acompanhamento
             ->execute([$fim, $fim, $this->relogio->agora()->format(DATE_ATOM), $usuarioId]);
     }
 
-    /** Para de enviar e esquece a lista de parlamentares. */
+    /** Para de enviar e esquece as listas de parlamentares e de proposições. */
     public function descadastrar(int $usuarioId): void
     {
         $this->pdo->prepare('DELETE FROM acompanhamento_assinaturas WHERE usuario_id = ?')->execute([$usuarioId]);

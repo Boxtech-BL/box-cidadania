@@ -27,8 +27,8 @@
 
 <section>
   <h2>Acompanhar meu Deputado ou Senador</h2>
-  <p>Receba por e-mail, todo dia, toda semana ou todo mês, um relatório de como votaram os parlamentares que você escolher.
-    <a href="<?= e($url('/acompanhar')) ?>">Escolher parlamentares e frequência</a></p>
+  <p>Receba por e-mail, todo dia, toda semana ou todo mês, um relatório de como votaram os parlamentares que você escolher e do que aconteceu com as proposições que você acompanha.
+    <a href="<?= e($url('/acompanhar')) ?>">Escolher parlamentares, ver proposições e frequência</a></p>
 </section>
 
 <section>

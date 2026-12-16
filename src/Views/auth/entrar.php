@@ -9,4 +9,4 @@
   <input id="senha" name="senha" type="password" autocomplete="current-password" required>
   <button type="submit" class="botao">Entrar</button>
 </form>
-<p><a href="<?= e($url('/recuperar-senha')) ?>">Esqueci a senha</a> · <a href="<?= e($url('/cadastro')) ?>">Criar conta</a></p>
+<p><a href="<?= e($url('/recuperar-senha')) ?>">Esqueci a senha</a></p>

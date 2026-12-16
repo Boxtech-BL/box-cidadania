@@ -1,5 +1,6 @@
 <?php
 /** @var list<array<string, mixed>> $ultimasVotacoes de VotacoesDoDia::resumo() */
+use BoxCidadania\Support\Grafico;
 use BoxCidadania\Votacao\VotacaoService;
 
 $nomesCasa = ['camara' => 'Câmara dos Deputados', 'senado' => 'Senado Federal'];
@@ -7,7 +8,7 @@ $diasSemana = ['domingo', 'segunda-feira', 'terça-feira', 'quarta-feira', 'quin
 $resultadosTxt = ['aprovada' => 'aprovada', 'rejeitada' => 'rejeitada'];
 $pct = static fn (float $x): string => number_format(100 * $x, 0, ',', '.') . '%';
 ?>
-<section class="votacoes-dia">
+<section class="votacoes-dia" id="votacoes-dia">
   <h2>Votações do dia anterior</h2>
   <?php if ($ultimasVotacoes === []): ?>
     <p class="vazio">Nenhuma votação nominal no plenário nos últimos <?= \BoxCidadania\Parlamentares\VotacoesDoDia::DIAS_ATRAS ?> dias.</p>
@@ -15,22 +16,20 @@ $pct = static fn (float $x): string => number_format(100 * $x, 0, ',', '.') . '%
     <p class="nota">Último dia com votações nominais em cada casa. Faltou quem estava em exercício e não registrou presença em nenhuma votação nominal do dia. <a href="<?= e($url('/parlamentares')) ?>">Como a presença é calculada</a></p>
     <?php foreach ($ultimasVotacoes as $r): ?>
       <article class="sessao">
-        <h3><?= e($nomesCasa[$r['casa']] ?? $r['casa']) ?>
-          <small><?= e($diasSemana[(int) $r['dia']->format('w')] . ', ' . $r['dia']->format('d/m')) ?></small></h3>
+        <div class="faixa-casa <?= e($r['casa']) ?>">
+          <h3><?= e($nomesCasa[$r['casa']] ?? $r['casa']) ?>
+            <small><?= e($diasSemana[(int) $r['dia']->format('w')] . ', ' . $r['dia']->format('d/m')) ?> · <?= count($r['votacoes']) === 1 ? '1 votação nominal' : count($r['votacoes']) . ' votações nominais' ?></small></h3>
+        </div>
 
-        <ul class="pauta">
-          <?php foreach ($r['votacoes'] as $item): ?>
-            <li>
-              <strong><?php require __DIR__ . '/../votacao/_identificacao.php'; ?></strong>
-              <?php if (isset($resultadosTxt[$item['resultado']])): ?><span class="selo"><?= e($resultadosTxt[$item['resultado']]) ?></span><?php endif; ?>
-              <?php if ($item['votos_sim'] !== null): ?><span class="nota placar">Sim <?= (int) $item['votos_sim'] ?> · Não <?= (int) $item['votos_nao'] ?><?= $item['abstencoes'] ? ' · Abstenção ' . (int) $item['abstencoes'] : '' ?></span><?php endif; ?>
-              <?php if ($item['descricao']): ?><p class="nota"><?= e(mb_strimwidth((string) $item['descricao'], 0, 220, '…')) ?></p><?php endif; ?>
-            </li>
-          <?php endforeach; ?>
+        <ul class="cartoes" data-cartoes>
+          <?php foreach ($r['votacoes'] as $v): $quandoTexto = null; $extraResumo = null; $extraCorpo = null; require __DIR__ . '/../votacao/_cartao_votacao.php'; endforeach; ?>
         </ul>
 
-        <p><strong><?= (int) $r['presentes'] ?> de <?= (int) $r['esperados'] ?></strong> parlamentares em exercício registraram presença
-          (<?= e(VotacaoService::percentual((int) $r['presentes'], (int) $r['esperados'])) ?>).</p>
+        <div class="presenca-dia">
+          <?= Grafico::rosca($r['esperados'] > 0 ? $r['presentes'] / $r['esperados'] : null, 'Presença no dia', 'primaria', 84) ?>
+          <p><strong><?= (int) $r['presentes'] ?> de <?= (int) $r['esperados'] ?></strong> parlamentares em exercício registraram presença
+            (<?= e(VotacaoService::percentual((int) $r['presentes'], (int) $r['esperados'])) ?>).</p>
+        </div>
 
         <?php if ($r['maior_presenca'] !== [] || $r['maior_ausencia'] !== []): ?>
           <div class="partidos-dia">
@@ -38,17 +37,19 @@ $pct = static fn (float $x): string => number_format(100 * $x, 0, ',', '.') . '%
               <?php if ($r[$chave] !== []): ?>
                 <div>
                   <h4><?= e($rotulo) ?></h4>
-                  <ol>
-                    <?php foreach ($r[$chave] as $x): ?>
-                      <li><?= e($x['partido']) ?>: <?= e($pct($chave === 'maior_presenca' ? $x['presenca'] : 1 - $x['presenca'])) ?>
-                        <?= $chave === 'maior_presenca' ? 'de presença' : 'de ausência' ?> <span class="nota">(<?= (int) $x['parlamentares'] ?> parlamentares)</span></li>
-                    <?php endforeach; ?>
-                  </ol>
+                  <?php
+                  $linhasPartido = array_map(static fn ($x) => [
+                      'rotulo' => $x['partido'],
+                      'partes' => [[$chave === 'maior_presenca' ? 'Presença' : 'Ausência', round(100 * ($chave === 'maior_presenca' ? $x['presenca'] : 1 - $x['presenca'])), $chave === 'maior_presenca' ? 'sim' : 'nao']],
+                      'texto' => $pct($chave === 'maior_presenca' ? $x['presenca'] : 1 - $x['presenca']) . ' (' . (int) $x['parlamentares'] . ' parl.)',
+                  ], $r[$chave]);
+                  ?>
+                  <?= Grafico::linhas($linhasPartido, $rotulo, 100) ?>
                 </div>
               <?php endif; ?>
             <?php endforeach; ?>
           </div>
-          <p class="nota">Partidos com <?= \BoxCidadania\Parlamentares\VotacoesDoDia::MINIMO_PARTIDO ?> ou mais parlamentares em exercício, pelo partido na data do voto. A taxa conta cada votação nominal do dia.</p>
+          <p class="nota">Entre parênteses, quantos parlamentares o partido tem em exercício. Partidos com <?= \BoxCidadania\Parlamentares\VotacoesDoDia::MINIMO_PARTIDO ?> ou mais parlamentares em exercício, pelo partido na data do voto. A taxa conta cada votação nominal do dia.</p>
         <?php endif; ?>
 
         <?php if ($r['faltaram'] === []): ?>

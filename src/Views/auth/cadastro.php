@@ -42,4 +42,3 @@
 
   <button type="submit" class="botao">Criar conta</button>
 </form>
-<p>Já tem conta? <a href="<?= e($url('/entrar')) ?>">Entrar</a></p>

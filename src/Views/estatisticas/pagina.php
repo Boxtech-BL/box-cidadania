@@ -1,6 +1,7 @@
 <?php
 use BoxCidadania\Estatisticas\ConsultaEstatisticas as C;
 use BoxCidadania\Pauta\PautaSemana;
+use BoxCidadania\Support\Grafico;
 use BoxCidadania\Votacao\Materias;
 use BoxCidadania\Votacao\VotacaoService;
 
@@ -30,6 +31,7 @@ $votacao = static function (array $v) use ($url, $nomesCasa, $dia): string {
     return '<a href="' . e($url('/proposicao?id=' . (int) $v['proposicao_id'])) . '">' . e(PautaSemana::identificacao($v)) . '</a>'
         . ' <span class="nota">' . e($nomesCasa[$v['casa']] ?? $v['casa']) . ', ' . e($dia($v['dia'])) . ', ' . e($res) . '</span>';
 };
+$partesPlacar = static fn (array $v): array => [['Sim', $v['sim'], 'sim'], ['Não', $v['nao'], 'nao'], ['Abstenção', $v['abstencao'], 'abstencao'], ['Outros', $v['outros'], 'outros']];
 $filtrado = array_filter(['de' => $filtros['de'], 'ate' => $filtros['ate'], 'casa' => $filtros['casa'], 'tipo' => $filtros['tipo'],
     'resultado' => $filtros['resultado'], 'partido' => $filtros['partido'], 'parlamentar' => $filtros['parlamentar']]) !== [];
 ?>
@@ -138,8 +140,21 @@ $filtrado = array_filter(['de' => $filtros['de'], 'ate' => $filtros['ate'], 'cas
   <?php if ($resumo['total'] === 0): ?>
     <p class="vazio">Nenhuma votação com esses filtros.</p>
   <?php else: ?>
+    <div class="numeros">
+      <div class="numero"><strong><?= $num($resumo['total']) ?></strong><span>votações no plenário</span></div>
+      <div class="numero"><strong><?= $num($resumo['proposicoes']) ?></strong><span>proposições votadas</span></div>
+      <div class="numero sim"><strong><?= $num($resumo['aprovadas']) ?></strong><span>votações aprovadas</span></div>
+      <div class="numero nao"><strong><?= $num($resumo['rejeitadas']) ?></strong><span>votações rejeitadas</span></div>
+    </div>
+    <?php $maxTipo = max(array_map(static fn ($t) => (int) $t['total'], $resumo['por_tipo']) ?: [0]); ?>
+    <?= Grafico::linhas(array_map(static fn ($t) => [
+        'rotulo' => $t['tipo'],
+        'partes' => [['Aprovadas', (int) $t['aprovadas'], 'sim'], ['Rejeitadas', (int) $t['rejeitadas'], 'nao'], ['Outras', max(0, (int) $t['total'] - (int) $t['aprovadas'] - (int) $t['rejeitadas']), 'ausente']],
+        'texto' => $num($t['total']) . ' votações',
+    ], $resumo['por_tipo']), 'Votações por tipo de proposição', (float) $maxTipo, [['Aprovadas', 'sim'], ['Rejeitadas', 'nao'], ['Sem resultado informado', 'ausente']]) ?>
     <p><?= $num($resumo['total']) ?> votações sobre <?= $num($resumo['proposicoes']) ?> proposições, <?= $num($resumo['nominais']) ?> delas nominais (com o voto de cada parlamentar):
       <?= $num($resumo['aprovadas']) ?> aprovadas e <?= $num($resumo['rejeitadas']) ?> rejeitadas.</p>
+    <details class="tipos"><summary>Ver a tabela por tipo</summary>
     <div class="rolagem">
       <table class="tabela">
         <thead><tr><th>Tipo</th><th>Votações</th><th>Nominais</th><th>Aprovadas</th><th>Rejeitadas</th><th>Proposições</th></tr></thead>
@@ -151,6 +166,7 @@ $filtrado = array_filter(['de' => $filtros['de'], 'ate' => $filtros['ate'], 'cas
         </tbody>
       </table>
     </div>
+    </details>
     <p class="nota">Uma proposição costuma ter várias votações: o texto principal, destaques, emendas e requerimentos sobre ela.
       "Aprovada" e "rejeitada" se referem a cada votação, não ao destino final da proposição.</p>
   <?php endif; ?>
@@ -165,7 +181,7 @@ $filtrado = array_filter(['de' => $filtros['de'], 'ate' => $filtros['ate'], 'cas
   <?php else: ?>
     <ol class="ranking">
       <?php foreach ($disputadas as $v): ?>
-        <li><?= $votacao($v) ?><br><strong><?= e($placar($v)) ?></strong> · diferença de <?= $num($v['margem']) ?> votos (<?= e(number_format((float) $v['margem_pct'], 1, ',', '.')) ?>%)
+        <li><?= $votacao($v) ?><?= Grafico::barra($partesPlacar($v), 'Placar', false) ?><strong><?= e($placar($v)) ?></strong> · diferença de <?= $num($v['margem']) ?> votos (<?= e(number_format((float) $v['margem_pct'], 1, ',', '.')) ?>%)
           <?php if ($v['descricao']): ?><br><span class="nota"><?= e(mb_strimwidth((string) $v['descricao'], 0, 180, '…')) ?></span><?php endif; ?></li>
       <?php endforeach; ?>
     </ol>
@@ -183,7 +199,7 @@ $filtrado = array_filter(['de' => $filtros['de'], 'ate' => $filtros['ate'], 'cas
     <?php else: ?>
       <ol class="ranking">
         <?php foreach ($listaCasa as $v): ?>
-          <li><?= $votacao($v) ?><br><strong><?= $num($v['total_votos']) ?> votos</strong> · <?= e($placar($v)) ?></li>
+          <li><?= $votacao($v) ?><?= Grafico::barra($partesPlacar($v), 'Placar', false) ?><strong><?= $num($v['total_votos']) ?> votos</strong> · <?= e($placar($v)) ?></li>
         <?php endforeach; ?>
       </ol>
     <?php endif; ?>
@@ -198,6 +214,13 @@ $filtrado = array_filter(['de' => $filtros['de'], 'ate' => $filtros['ate'], 'cas
     <p class="nota">Soma dos votos dos parlamentares de cada partido nas votações nominais do filtro. "Com o resultado" é a parte das votações em que a
       maioria do partido votou como o plenário decidiu (Sim na aprovada, Não na rejeitada). O partido é o da época do voto; quando a coleta não o
       registrou, é o partido atual do parlamentar.</p>
+    <?= Grafico::linhas(array_map(static fn ($pt) => [
+        'rotulo' => $pt['partido'],
+        'link' => $link(['partido' => $pt['partido'], 'pagina' => '']),
+        'partes' => [['Sim', (int) $pt['sim'], 'sim'], ['Não', (int) $pt['nao'], 'nao'], ['Abstenção', (int) $pt['abstencao'], 'abstencao'], ['Outros', (int) $pt['outros'], 'outros']],
+        'texto' => $pct($pt['com_resultado'], $pt['comparaveis']) . ' com o resultado',
+    ], $partidos), 'Votos por partido', null, [['Sim', 'sim'], ['Não', 'nao'], ['Abstenção', 'abstencao'], ['Obstrução e outros', 'outros']]) ?>
+    <details class="tipos"><summary>Ver a tabela por partido</summary>
     <div class="rolagem">
       <table class="tabela">
         <thead><tr><th>Partido</th><th>Votações</th><th>Sim</th><th>Não</th><th>Abst.</th><th>Outros</th><th>Com o resultado</th></tr></thead>
@@ -216,6 +239,7 @@ $filtrado = array_filter(['de' => $filtros['de'], 'ate' => $filtros['ate'], 'cas
         </tbody>
       </table>
     </div>
+    </details>
   <?php endif; ?>
 </section>
 
@@ -225,20 +249,21 @@ $filtrado = array_filter(['de' => $filtros['de'], 'ate' => $filtros['ate'], 'cas
     <p class="vazio">Nenhuma votação com esses filtros.</p>
   <?php else: ?>
     <p class="nota"><?= $lista['total'] === 1 ? '1 votação' : e($num($lista['total']) . ' votações') ?>, das mais recentes para as mais antigas.</p>
-    <ul class="pauta">
-      <?php foreach ($lista['itens'] as $v): ?>
-        <li>
-          <strong><?= $votacao($v) ?></strong>
-          <span class="selo"><?= e($placar($v)) ?></span>
-          <?php if ($parlamentar): ?>
-            <span class="selo meu-voto"><?= e($parlamentar['nome']) ?>: <?= e($votosParl[$v['voto_parlamentar'] ?? ''] ?? ($v['voto_parlamentar'] ? ucfirst((string) $v['voto_parlamentar']) : 'sem registro')) ?></span>
-          <?php endif; ?>
-          <?php if (!empty($v['placar_partido'])): $pp = $v['placar_partido']; ?>
-            <span class="selo meu-voto"><?= e($filtros['partido']) ?>: <?= $num($pp['sim']) ?> Sim, <?= $num($pp['nao']) ?> Não<?= (int) $pp['abstencao'] + (int) $pp['outros'] > 0 ? ', ' . $num((int) $pp['abstencao'] + (int) $pp['outros']) . ' outros' : '' ?></span>
-          <?php endif; ?>
-          <p><?= e(mb_strimwidth((string) ($v['descricao'] ?: $v['ementa']), 0, 240, '…')) ?></p>
-        </li>
-      <?php endforeach; ?>
+    <ul class="cartoes" data-cartoes>
+      <?php foreach ($lista['itens'] as $v):
+          $quandoTexto = ($nomesCasa[$v['casa']] ?? $v['casa']) . ', ' . $dia($v['dia']);
+          $extraResumo = '';
+          if ($parlamentar) {
+              $extraResumo .= '<span class="selo meu-voto">' . e($parlamentar['nome']) . ': ' . e($votosParl[$v['voto_parlamentar'] ?? ''] ?? ($v['voto_parlamentar'] ? ucfirst((string) $v['voto_parlamentar']) : 'sem registro')) . '</span>';
+          }
+          if (!empty($v['placar_partido'])) {
+              $pp = $v['placar_partido'];
+              $extraResumo .= '<span class="selo meu-voto">' . e($filtros['partido']) . ': ' . $num($pp['sim']) . ' Sim, ' . $num($pp['nao']) . ' Não'
+                  . ((int) $pp['abstencao'] + (int) $pp['outros'] > 0 ? ', ' . $num((int) $pp['abstencao'] + (int) $pp['outros']) . ' outros' : '') . '</span>';
+          }
+          $extraCorpo = '<p class="nota">' . e($placar($v)) . '</p>';
+          require __DIR__ . '/../votacao/_cartao_votacao.php';
+      endforeach; ?>
     </ul>
     <?php if ($lista['paginas'] > 1): ?>
       <nav class="paginacao" aria-label="Páginas">
@@ -314,13 +339,9 @@ $vetosNomes = \BoxCidadania\Tramitacao\Desfecho::VETOS + ['pendente' => 'Ainda n
   <?php else: ?>
     <p class="nota">Situação atual das proposições acompanhadas (o mesmo projeto nas duas Casas conta uma vez). PEC e PDL não vão à sanção:
       são promulgados pelo Congresso.</p>
-    <table class="tabela">
-      <tbody>
-        <?php foreach ($desfechos as $d => $n): ?>
-          <tr><td><?= e($desfechosNomes[$d] ?? $d) ?></td><td><?= $num($n) ?></td></tr>
-        <?php endforeach; ?>
-      </tbody>
-    </table>
+    <?php $maxDesfecho = (float) max(array_map('intval', $desfechos) ?: [0]); ?>
+    <?= Grafico::linhas(array_map(static fn ($d, $n) => ['rotulo' => $desfechosNomes[$d] ?? $d, 'partes' => [['', (int) $n, 'primaria']], 'texto' => $num($n)],
+        array_keys($desfechos), $desfechos), 'Sanção, veto e promulgação', $maxDesfecho) ?>
   <?php endif; ?>
 
   <h3>Vetos analisados pelo Congresso</h3>
@@ -333,6 +354,16 @@ $vetosNomes = \BoxCidadania\Tramitacao\Desfecho::VETOS + ['pendente' => 'Ainda n
     <p><?= $num($vetos['total']) ?> vetos (<?= $num($vetos['total'] - $vetos['parciais']) ?> totais e <?= $num($vetos['parciais']) ?> parciais):
       <?php $partes = []; foreach ($vetosNomes as $k => $n) { if (!empty($vetos['contagem'][$k])) { $partes[] = mb_strtolower($n) . ': ' . $num($vetos['contagem'][$k]); } } ?>
       <?= e(implode('; ', $partes)) ?>.</p>
+    <?php
+    $coresVeto = ['mantido' => 'primaria', 'derrubado' => 'nao', 'derrubado_parcial' => 'abstencao', 'pendente' => 'ausente'];
+    $partesVeto = [];
+    foreach ($vetosNomes as $k => $n) {
+        if (!empty($vetos['contagem'][$k])) {
+            $partesVeto[] = [$n, (int) $vetos['contagem'][$k], $coresVeto[$k] ?? 'outros'];
+        }
+    }
+    ?>
+    <?= Grafico::barra($partesVeto, 'Vetos por resultado', true, 'grossa') ?>
     <?php if ($vetos['derrubados'] !== []): ?>
       <p><strong>Vetos derrubados mais recentes</strong></p>
       <ul class="pauta">

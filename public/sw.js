@@ -1,7 +1,7 @@
 // Service worker: guarda só CSS, JS e ícone. Páginas e dados sempre vêm da rede,
 // para nunca mostrar pauta ou resultado desatualizado.
-var CACHE = 'cidadania-v1';
-var ARQUIVOS = ['assets/estilo.css', 'assets/app.js', 'assets/icone.svg'];
+var CACHE = 'cidadania-v2';
+var ARQUIVOS = ['assets/estilo.css', 'assets/app.js', 'assets/icone.svg', 'assets/img/congresso.jpg'];
 
 self.addEventListener('install', function (ev) {
   ev.waitUntil(caches.open(CACHE).then(function (c) { return c.addAll(ARQUIVOS); }));

@@ -35,16 +35,8 @@ $consulta = static fn (array $extra) => '?' . http_build_query(array_filter($ext
   <p class="vazio">Nenhuma proposição encontrada com esses filtros.</p>
 <?php else: ?>
   <p class="nota"><?= $lista['total'] === 1 ? '1 proposição' : e($lista['total'] . ' proposições') ?></p>
-  <ul class="pauta">
-    <?php foreach ($lista['itens'] as $item): ?>
-      <li>
-        <strong><?php require __DIR__ . '/_identificacao.php'; ?></strong>
-        <span class="nota"><?= e($nomesCasa[$item['casa']] ?? $item['casa']) ?></span>
-        <?= $item['aberta'] ? '<span class="selo">votação aberta</span>' : '<span class="selo pendente">encerrada</span>' ?>
-        <?php if (isset($meusVotos[(int) $item['id']])): ?><span class="selo meu-voto">seu voto: <?= e(mb_strtolower($votos[$meusVotos[(int) $item['id']]])) ?></span><?php endif; ?>
-        <p><?= e($item['resumo'] !== null && $item['resumo_revisado_em'] !== null ? $item['resumo'] : $item['ementa']) ?></p>
-      </li>
-    <?php endforeach; ?>
+  <ul class="cartoes" data-cartoes>
+    <?php foreach ($lista['itens'] as $item): $mostrarCasa = true; require __DIR__ . '/_cartao_proposicao.php'; endforeach; ?>
   </ul>
   <?php if ($lista['paginas'] > 1): ?>
     <nav class="paginacao" aria-label="Páginas">

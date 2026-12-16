@@ -21,7 +21,7 @@ function votacaoEstat(PDO $pdo, string $casa, string $tipo, int $numero, string 
     $prop = (int) $stmt->fetchColumn();
     $stmt = $pdo->prepare('INSERT INTO votacoes_oficiais (casa, id_externo, proposicao_id, data, descricao, resultado, nominal, secreta, votos_sim, votos_nao, abstencoes)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id');
-    $stmt->execute([$casa, "v{$numero}-" . md5($data), $prop, $data, "Votação do {$tipo} {$numero}", $resultado,
+    $stmt->execute([$casa, "v{$numero}-" . md5($data), $prop, $data, "Votação nominal do {$tipo} {$numero}", $resultado,
         $votos !== [] ? 'true' : 'false', $placar !== null && $votos === [] ? 'true' : 'false', $placar[0] ?? null, $placar[1] ?? null, $placar[2] ?? null]);
     $id = (int) $stmt->fetchColumn();
     foreach ($votos as $parl => $voto) {
@@ -149,4 +149,22 @@ Testes::add('estatísticas: página pública com filtros e busca por nome', func
     $filtro = $app->atender(new Request('GET', '/estatisticas', ['casa' => 'senado', 'tipo' => 'PL', 'de' => 'lixo<script>']))->corpo;
     afirmar(str_contains($filtro, 'PL 5/2025') && !str_contains($filtro, 'PEC 2/2025'));
     afirmar(!str_contains($filtro, 'lixo<script>'));
+});
+
+Testes::add('estatísticas: rankings só com a votação do texto, salvo pedido; "sem partido" unificado', function (PDO $pdo) {
+    $pdo->prepare("INSERT INTO parlamentares (id, casa, nome, partido, uf) VALUES (?, 'camara', ?, ?, 'PE')")->execute([71, 'Um', 'S.PART.']);
+    $pdo->prepare("INSERT INTO parlamentares (id, casa, nome, partido, uf) VALUES (?, 'camara', ?, ?, 'PE')")->execute([72, 'Dois', 'S/Partido']);
+    $votos = [];
+    for ($i = 1; $i <= 12; $i++) {
+        $votos[100 + $i] = $i <= 6 ? 'sim' : 'nao';
+        $pdo->prepare("INSERT INTO parlamentares (id, casa, nome, partido, uf) VALUES (?, 'camara', ?, 'PT', 'PE')")->execute([100 + $i, "P{$i}"]);
+    }
+    $req = votacaoEstat($pdo, 'camara', 'PL', 50, '2025-05-01 15:00-03', 'aprovada', $votos + [71 => 'sim', 72 => 'sim']);
+    $pdo->prepare("UPDATE votacoes_oficiais SET descricao = 'Aprovado o Requerimento de urgência' WHERE id = ?")->execute([$req]);
+    (new Recalculo($pdo))->recalcular();
+    $c = new ConsultaEstatisticas($pdo);
+
+    igual([], array_column($c->maisDisputadas(ConsultaEstatisticas::filtros([])), 'votacao_id'), 'requerimento fora');
+    igual([$req], array_map('intval', array_column($c->maisDisputadas(ConsultaEstatisticas::filtros(['todas' => '1'])), 'votacao_id')));
+    igual(['PT', 'SEM PARTIDO'], $c->partidos());
 });

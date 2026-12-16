@@ -48,6 +48,8 @@ final class ConsultaEstatisticas
             'parlamentar' => preg_match('/^(camara|senado):\d{1,12}$/', $texto('parlamentar')) ? $texto('parlamentar') : '',
             'voto' => isset(self::VOTOS[$texto('voto')]) ? $texto('voto') : '',
             'nome' => mb_substr($texto('nome'), 0, 60),
+            // Rankings só com a votação do texto, salvo se pedir todas (requerimentos, destaques, emendas).
+            'todas' => $texto('todas') === '1' ? '1' : '',
         ];
         if ($f['de'] !== '' && $f['ate'] !== '' && $f['de'] > $f['ate']) {
             [$f['de'], $f['ate']] = [$f['ate'], $f['de']];
@@ -147,12 +149,17 @@ final class ConsultaEstatisticas
         ];
     }
 
+    private static function soTexto(array $f): string
+    {
+        return ($f['todas'] ?? '') === '1' ? '' : ' AND ev.texto_principal';
+    }
+
     /** Votações com a menor diferença entre Sim e Não, em proporção dos votos Sim + Não. */
     public function maisDisputadas(array $f, int $limite = 10): array
     {
         [$w, $p] = $this->onde($f);
         return $this->todos("SELECT ev.* FROM estat_votacoes ev
-            WHERE {$w} AND ev.margem_pct IS NOT NULL AND ev.sim + ev.nao >= " . self::MINIMO_DISPUTA . "
+            WHERE {$w}" . self::soTexto($f) . " AND ev.margem_pct IS NOT NULL AND ev.sim + ev.nao >= " . self::MINIMO_DISPUTA . "
             ORDER BY ev.margem_pct, ev.total_votos DESC, ev.data DESC LIMIT " . max(1, $limite), $p);
     }
 
@@ -161,7 +168,7 @@ final class ConsultaEstatisticas
     {
         [$w, $p] = $this->onde(['casa' => $casa] + $f);
         return $this->todos("SELECT ev.* FROM estat_votacoes ev
-            WHERE {$w} AND ev.total_votos IS NOT NULL
+            WHERE {$w}" . self::soTexto($f) . " AND ev.total_votos IS NOT NULL
             ORDER BY ev.total_votos DESC, ev.data DESC LIMIT " . max(1, $limite), $p);
     }
 
@@ -314,8 +321,12 @@ final class ConsultaEstatisticas
                 $p[$k] = $f[$k];
             }
         }
-        return $this->todos("SELECT ep.* FROM estat_proposicoes ep WHERE {$w} AND ep.dias_ate_aprovacao IS NOT NULL
-            ORDER BY ep.dias_ate_aprovacao, ep.primeira_aprovacao DESC LIMIT " . max(1, $limite), $p);
+        // O mesmo projeto nas duas Casas aparece uma vez, pela primeira aprovação.
+        return $this->todos("SELECT * FROM (
+                SELECT DISTINCT ON (ep.tipo, ep.numero, ep.ano) ep.* FROM estat_proposicoes ep
+                WHERE {$w} AND ep.dias_ate_aprovacao IS NOT NULL
+                ORDER BY ep.tipo, ep.numero, ep.ano, ep.dias_ate_aprovacao
+            ) r ORDER BY r.dias_ate_aprovacao, r.primeira_aprovacao DESC LIMIT " . max(1, $limite), $p);
     }
 
     /** Proposições com mais emendas apresentadas na Casa, e o total. */

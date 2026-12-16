@@ -69,16 +69,19 @@ final class VotacaoController
         }
         $usuario = $this->paginas->usuarioAtual();
         $votacoes = $this->votacao->votacoesOficiais((int) $ficha['id']);
-        $dados = ['p' => $ficha, 'votacoes' => $votacoes, 'meuVoto' => null, 'consulta' => null];
+        $dados = ['p' => $ficha, 'votacoes' => $votacoes, 'meuVoto' => null, 'meuVotoDepois' => false, 'consulta' => null];
 
         if ($usuario !== null) {
-            $meuVoto = $this->votacao->votoDe((int) $usuario['id'], (int) $ficha['id']);
+            $registro = $this->votacao->meuVoto((int) $usuario['id'], (int) $ficha['id']);
+            $meuVoto = $registro['voto'] ?? null;
             $dados['meuVoto'] = $meuVoto;
-            // O resultado da consulta só aparece depois do voto do usuário ou do fim da votação,
-            // para não influenciar quem ainda vai votar.
-            if ($meuVoto !== null || !$ficha['aberta']) {
+            $dados['meuVotoDepois'] = $registro['depois_da_sessao'] ?? false;
+            // O resultado da consulta só aparece depois do voto do usuário, para não influenciar quem
+            // ainda vai votar (a votação no app continua aberta mesmo depois da sessão do plenário).
+            if ($meuVoto !== null) {
                 $principal = VotacaoService::votacaoPrincipal($votacoes);
                 $pais = $this->votacao->resultado((int) $ficha['id']);
+                $antes = $this->votacao->resultado((int) $ficha['id'], null, null, false);
                 $dados['consulta'] = [
                     'minimo' => $this->votacao->minimo(),
                     'recortes' => array_filter([
@@ -89,7 +92,14 @@ final class VotacaoController
                             : null,
                     ], static fn ($r, $k) => $r !== null && $k !== '', ARRAY_FILTER_USE_BOTH),
                     'principal' => $principal,
+                    // Passada a sessão, o Brasil também aparece separado em votos de antes e de depois dela.
+                    'periodos' => $ficha['aberta'] ? [] : [
+                        'Antes da sessão' => $antes,
+                        'Depois da sessão' => $this->votacao->resultado((int) $ficha['id'], null, null, true),
+                    ],
                     'comparacao' => $principal ? VotacaoService::comparar($pais, $principal['resultado']) : null,
+                    // A mesma comparação só com quem votou sem saber o resultado real.
+                    'comparacaoAntes' => $principal ? VotacaoService::comparar($antes, $principal['resultado']) : null,
                     'parlamentares' => $principal && $principal['nominal']
                         ? $this->votacao->parlamentaresDoEstado((int) $principal['id'], (string) $ficha['casa'], (string) $usuario['uf'])
                         : [],
@@ -113,7 +123,7 @@ final class VotacaoController
         try {
             $this->votacao->votar($usuario, $id, $q->input('voto'));
             $this->sessao->aviso('Voto registrado: ' . VotacaoService::VOTOS[$q->input('voto')]
-                . '. Você pode mudar até o início da sessão.');
+                . '. Você pode mudar o voto quando quiser.');
         } catch (ErroValidacao $e) {
             $this->sessao->aviso(implode(' ', $e->erros));
         }

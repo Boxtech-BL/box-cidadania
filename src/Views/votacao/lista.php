@@ -23,9 +23,9 @@ $consulta = static fn (array $extra) => '?' . http_build_query(array_filter($ext
   </label>
   <label>Votação no app
     <select name="situacao">
-      <option value="">Abertas e encerradas</option>
-      <option value="abertas" <?= $filtros['situacao'] === 'abertas' ? 'selected' : '' ?>>Abertas</option>
-      <option value="encerradas" <?= $filtros['situacao'] === 'encerradas' ? 'selected' : '' ?>>Encerradas</option>
+      <option value="">Antes e depois da sessão</option>
+      <option value="abertas" <?= $filtros['situacao'] === 'abertas' ? 'selected' : '' ?>>Sessão ainda não começou</option>
+      <option value="encerradas" <?= $filtros['situacao'] === 'encerradas' ? 'selected' : '' ?>>Sessão já começou</option>
     </select>
   </label>
   <button type="submit" class="botao">Filtrar</button>

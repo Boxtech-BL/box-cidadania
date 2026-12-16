@@ -80,7 +80,7 @@ Testes::add('votação: filtros da lista por casa, tipo, situação e número', 
     igual([], $ids(['q' => '100%']), 'curinga do LIKE é texto');
 });
 
-Testes::add('votação: exige conta pronta, aceita mudar o voto e fecha no início da sessão', function (PDO $pdo) {
+Testes::add('votação: exige conta pronta, aceita mudar o voto e marca o voto dado depois da sessão', function (PDO $pdo) {
     $id = itemNaPauta($pdo, 'PL', 30, '2026-11-24 14:00');
     $relogio = relogioEm('2026-11-23 10:00');
     $servico = servicoVotacao($pdo, $relogio);
@@ -98,15 +98,34 @@ Testes::add('votação: exige conta pronta, aceita mudar o voto e fecha no iníc
     igual(['PE', 2611606], [$linha[0]['uf'], (int) $linha[0]['municipio']]);
     afirmar(!in_array((string) $eleitor['id'], array_map('strval', $linha[0]), true), 'sem id do usuário');
 
+    igual(['voto' => 'contra', 'depois_da_sessao' => false], $servico->meuVoto((int) $eleitor['id'], $id));
+
     $relogio->momento = new DateTimeImmutable('2026-11-24 14:00');
-    $e = lanca(ErroValidacao::class, fn () => $servico->votar($eleitor, $id, 'a_favor'));
-    afirmar(str_contains($e->erros['voto'], 'encerrada'));
-    igual('contra', $servico->votoDe((int) $eleitor['id'], $id), 'voto fica');
+    igual(false, $servico->ficha($id)['aberta'], 'sessão começou');
+    $servico->votar($eleitor, $id, 'contra');
+    igual(['voto' => 'contra', 'depois_da_sessao' => false], $servico->meuVoto((int) $eleitor['id'], $id), 'repetir o voto não muda a marca');
+    $servico->votar($eleitor, $id, 'a_favor');
+    igual(['voto' => 'a_favor', 'depois_da_sessao' => true], $servico->meuVoto((int) $eleitor['id'], $id), 'mudar depois marca');
+
+    $outro = eleitorPronto($pdo, 'outro@exemplo.com');
+    $servico->votar($outro, $id, 'contra');
+    igual(true, $servico->meuVoto((int) $outro['id'], $id)['depois_da_sessao'], 'primeiro voto depois da sessão');
 
     $pdo->exec("UPDATE pauta_itens SET situacao_item = 'retirado'");
     $relogio->momento = new DateTimeImmutable('2026-11-23 10:00');
-    lanca(ErroValidacao::class, fn () => $servico->votar($eleitor, $id, 'a_favor'));
     igual(false, $servico->ficha($id)['aberta'], 'retirado fecha');
+});
+
+Testes::add('votação: resultado separa os votos de antes e de depois da sessão', function (PDO $pdo) {
+    $id = itemNaPauta($pdo, 'PL', 41, '2026-11-24 14:00');
+    $ins = $pdo->prepare('INSERT INTO votos_cidadania (pseudonimo_usuario, proposicao_id, voto, uf, depois_da_sessao) VALUES (?, ?, ?, ?, ?)');
+    foreach ([['a_favor', false], ['a_favor', false], ['contra', true]] as $n => [$voto, $depois]) {
+        $ins->execute([str_pad((string) $n, 64, '0'), $id, $voto, 'PE', $depois ? 'true' : 'false']);
+    }
+    $servico = servicoVotacao($pdo, relogioEm('2026-11-25 10:00'), 1);
+    igual(3, $servico->resultado($id)['total']);
+    igual(['total' => 2, 'a_favor' => 2], array_intersect_key($servico->resultado($id, null, null, false), ['total' => 0, 'a_favor' => 0]));
+    igual(['total' => 1, 'contra' => 1], array_intersect_key($servico->resultado($id, null, null, true), ['total' => 0, 'contra' => 0]));
 });
 
 Testes::add('votação: resultado só aparece com o mínimo de participantes em cada recorte', function (PDO $pdo) {
@@ -202,6 +221,8 @@ Testes::add('http: ficha pública sem resultado; quem entrou vota, muda e vê a 
     $relogio->avancar('+2 days');
     $app->atender(new Request('POST', '/proposicao/votar', [], ['_csrf' => $csrf, 'proposicao_id' => (string) $id, 'voto' => 'a_favor']));
     $ficha = $app->atender(new Request('GET', '/proposicao', ['id' => (string) $id]))->corpo;
-    afirmar(str_contains($ficha, 'está encerrada'));
-    afirmar(str_contains($ficha, 'Seu voto: <strong>Contra'));
+    afirmar(str_contains($ficha, 'Voto registrado: A favor'), 'vota depois da sessão');
+    afirmar(str_contains($ficha, 'ainda pode votar'));
+    afirmar(str_contains($ficha, '(dado depois da sessão)'));
+    afirmar(str_contains($ficha, 'Depois da sessão'), 'Brasil separado em antes e depois');
 });
